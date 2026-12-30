@@ -8,9 +8,11 @@
 <link rel="icon" href="/static/icon.svg">
 <link rel="preload" href="/static/font/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "";</script>
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  document.documentElement.classList.toggle("calm", localStorage.getItem("effects") === "off");</script>
 </head>
 <body>
+<div id="sky" aria-hidden="true"><i id="stars"></i><i id="sun"></i></div>
 <svg id="layers" viewBox="0 0 2400 300" preserveAspectRatio="none" aria-hidden="true">
   <path d="M0 90C200 20 400 20 600 90S1000 160 1200 90S1600 20 1800 90S2200 160 2400 90V300H0z"/>
   <path d="M0 150C150 100 450 100 600 150S1050 200 1200 150S1650 100 1800 150S2250 200 2400 150V300H0z"/>
@@ -22,7 +24,7 @@
     <button role="tab" id="tab-search" aria-controls="view-search" aria-selected="true">Search rules</button>
     <button role="tab" id="tab-policies" aria-controls="view-policies" aria-selected="false" tabindex="-1">Check a policy</button>
   </nav>
-  <button id="help" type="button" class="quiet round" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
+  <button id="help" type="button" class="quiet round" aria-label="Shortcuts and effects" title="Shortcuts and effects">?</button>
   <button id="theme" type="button" class="quiet round"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
     <mask id="bite"><rect width="24" height="24" fill="#fff"/><circle class="bite" cx="17" cy="8" r="8" fill="#000"/></mask>
     <circle class="disc" cx="12" cy="12" r="9" fill="currentColor" mask="url(#bite)"/>
@@ -67,7 +69,7 @@
     </div>
 
     <div id="welcome">
-      <h2>Try one of these</h2>
+      <div class="heading"><h2>Try one of these</h2><button id="surprise" type="button">Surprise me</button></div>
       <div id="examples"></div>
       <div id="recent" hidden></div>
       <div class="pair">
@@ -82,6 +84,7 @@
         <ol id="results"></ol>
       </div>
       <article id="reader" tabindex="-1" aria-labelledby="reader-title" hidden>
+        <i id="progress" aria-hidden="true"></i>
         <button id="close" type="button" class="quiet">Close</button>
         <p id="reader-area" class="from"></p>
         <h2 id="reader-title"></h2>
@@ -90,6 +93,8 @@
           <button id="follow" type="button" aria-pressed="false">Follow this rule</button>
           <button id="copy-link" type="button">Copy link</button>
           <button id="copy-citation" type="button">Copy citation</button>
+          <button id="listen" type="button">Listen</button>
+          <span id="size" role="group" aria-label="Text size"><button id="smaller" type="button" aria-label="Smaller text">A−</button><button id="larger" type="button" aria-label="Larger text">A+</button></span>
         </div>
         <div id="versions" role="group" aria-label="Versions of this rule"></div>
         <label class="inline">Show changes since <select id="before"></select></label>
@@ -138,14 +143,16 @@
 <footer>Text from the official <a href="https://www.ecfr.gov">eCFR</a> and <a href="https://www.federalregister.gov">Federal Register</a>. Not legal advice.</footer>
 <div id="toast" role="status"></div>
 <dialog id="shortcuts" aria-labelledby="shortcuts-title">
-  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+  <h2 id="shortcuts-title">Shortcuts and effects</h2>
   <dl>
     <div><dt><kbd>/</kbd></dt><dd>Type a question</dd></div>
     <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous or next day the rules changed</dd></div>
     <div><dt><kbd>P</kbd></dt><dd>Play or pause the years</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>Light or dark</dd></div>
+    <div><dt><kbd>S</kbd></dt><dd>Surprise me with a rule</dd></div>
     <div><dt><kbd>Esc</kbd></dt><dd>Close what is open</dd></div>
   </dl>
+  <label id="effects-row"><input id="effects" type="checkbox" role="switch"> Animations and cursor effects</label>
   <form method="dialog"><button class="primary">Done</button></form>
 </dialog>
 <script type="module" src="/static/app.js"></script>

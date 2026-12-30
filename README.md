@@ -27,7 +27,7 @@ Two official sources are combined: the text from the [eCFR](https://www.ecfr.gov
 
 ![Searching a rule on a past date](docs/search.png)
 
-Also in the page: play the years like a film and watch answers change, follow a rule and be told when it changes, share a link to a rule on a day, and print a policy report. Followed rules and recent questions stay in your browser.
+Also in the page: play the years like a film and watch answers change, follow a rule and be told when it changes, listen to a rule, share a link to it on a chosen day, and print a policy report. Animations and cursor effects have an off switch, and are skipped when a device asks for less motion. Followed rules and recent questions stay in your browser.
 
 ## Results
 

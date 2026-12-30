@@ -27,7 +27,7 @@ dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
 packages = ["strata"]
 
 [tool.setuptools.package-data]
-strata = ["schema.sql", "static/*", "static/font/*"]
+strata = ["schema.sql", "static/*", "static/font/*", "static/cursor/*"]
 
 [tool.ruff]
 line-length = 100

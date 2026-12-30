@@ -1,4 +1,5 @@
 import { datePicker, el, iso, ms, nice, today, MONTHS } from "/static/datepicker.js";
+import { start as startEffects } from "/static/effects.js";
 import { calm, confetti, countUp, lens, spreadFrom, toast, wait } from "/static/motion.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,7 @@ function setDay(value) {
   slider.setAttribute("aria-valuetext", nice(day, "long"));
   $("bubble").textContent = day === today ? "Today" : nice(day);
   document.documentElement.style.setProperty("--at", share);
+  document.documentElement.style.setProperty("--arc", Math.sin(Math.PI * share).toFixed(3)); // height of the sun
   for (const bar of $("bars").children) bar.classList.toggle("past", +bar.dataset.at <= share);
 }
 slider.oninput = () => { stop(); setDay(iso(START + slider.value * DAY)); };
@@ -376,6 +378,7 @@ function drawVersions() {
 
 async function showText() {
   const { id, highlight, shown } = reading, before = $("before").value;
+  quiet();
   drawVersions();
   try {
     if (!before || before === shown) {
@@ -408,6 +411,7 @@ async function showText() {
 }
 $("before").onchange = showText;
 $("close").onclick = () => {
+  quiet();
   $("reader").hidden = true;
   rule = "";
   remember();
@@ -490,6 +494,52 @@ async function drawLately() {
   })));
 }
 
+/* ---- listening, text size and progress ---- */
+let speech = 0;
+function quiet() {
+  speech++;
+  window.speechSynthesis?.cancel();
+  $("listen").textContent = "Listen";
+  $("reader-text").querySelector(".spoken")?.classList.remove("spoken");
+}
+$("listen").onclick = () => {
+  if ($("listen").textContent === "Stop") return quiet();
+  // Only voices on this device: others send the text to a company's servers.
+  const voice = window.speechSynthesis?.getVoices().find((v) => v.localService && v.lang.startsWith("en"));
+  if (!voice) return toast("No English voice is installed on this device.");
+  quiet();
+  const run = speech, lines = [...$("reader-text").children];
+  const from = Math.max(0, lines.findIndex((p) => p.classList.contains("hit")));
+  $("listen").textContent = "Stop";
+  const say = (i) => {
+    if (run !== speech) return;
+    lines[i - 1]?.classList.remove("spoken");
+    if (i >= lines.length) return quiet();
+    lines[i].classList.add("spoken");
+    lines[i].scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
+    const words = Object.assign(new SpeechSynthesisUtterance(lines[i].textContent), { voice, lang: voice.lang });
+    words.onend = () => say(i + 1);
+    words.onerror = () => { if (run === speech) quiet(); };
+    speechSynthesis.speak(words);
+  };
+  say(from);
+};
+window.speechSynthesis?.getVoices(); // browsers load the list on first use
+addEventListener("pagehide", quiet);
+
+function resize(step) {
+  const size = Math.min(1.5, Math.max(0.85, (+localStorage.getItem("size") || 1) + step));
+  localStorage.setItem("size", size.toFixed(2));
+  document.documentElement.style.setProperty("--size", size.toFixed(2));
+}
+$("smaller").onclick = () => resize(-0.1);
+$("larger").onclick = () => resize(0.1);
+resize(0);
+$("reader").onscroll = () => {
+  const long = $("reader").scrollHeight - $("reader").clientHeight;
+  $("progress").style.scale = `${long > 0 ? $("reader").scrollTop / long : 0} 1`;
+};
+
 /* ---- first screen ---- */
 const EXAMPLES = [
   ["When can a debt collector call me?", today, "Lending and credit"],
@@ -502,6 +552,25 @@ $("examples").replaceChildren(...EXAMPLES.map(([question, on, area]) => {
   card.append(from(area, area), el("strong", { textContent: question }), el("span", { className: "soft", textContent: on === today ? "Today" : `As of ${nice(on)}` }));
   return card;
 }));
+
+// A rule that has changed at least once, shown with its latest change.
+async function surprise() {
+  $("surprise").disabled = true;
+  try {
+    for (let tries = 0; tries < 12; tries++) {
+      const { key: chosen } = regulations[Math.floor(Math.random() * regulations.length)];
+      const { rules } = await api(`/api/regulations/${chosen}`);
+      const { id } = rules[Math.floor(Math.random() * rules.length)];
+      const { versions } = await api(`/api/sections/${id}`);
+      if (versions.length < 2 && tries < 11) continue;
+      show("search"); stop(); clearSearch(); $("question").value = ""; setDay(today);
+      await read(id, { before: versions.at(-2)?.start || "" });
+      return;
+    }
+  } catch (error) { toast(error.message); }
+  finally { $("surprise").disabled = false; }
+}
+$("surprise").onclick = surprise;
 
 // The empty box suggests a different question every few seconds.
 let hint = 0;
@@ -521,7 +590,16 @@ function show(name) {
     $(`tab-${view}`).setAttribute("aria-selected", String(view === name));
     $(`tab-${view}`).tabIndex = view === name ? 0 : -1;
   }
+  if (name !== "search") { quiet(); stop(); }
+  slidePill();
 }
+function slidePill() {
+  const tab = document.querySelector("nav [aria-selected=true]"), nav = tab.parentElement;
+  nav.style.setProperty("--x", `${tab.offsetLeft}px`);
+  nav.style.setProperty("--w", `${tab.offsetWidth}px`);
+}
+addEventListener("resize", slidePill);
+document.fonts.ready.then(slidePill);
 for (const view of ["search", "policies"]) {
   $(`tab-${view}`).onclick = () => show(view);
   $(`tab-${view}`).onkeydown = (event) => {
@@ -542,10 +620,15 @@ nameTheme();
 
 /* ---- keyboard ---- */
 $("help").onclick = () => $("shortcuts").showModal();
+$("effects").checked = !document.documentElement.classList.contains("calm");
+$("effects").onchange = () => {
+  document.documentElement.classList.toggle("calm", !$("effects").checked);
+  localStorage.setItem("effects", $("effects").checked ? "on" : "off");
+};
 $("shortcuts").onclick = (event) => { if (event.target === $("shortcuts")) $("shortcuts").close(); };
 const KEYS = {
   "/": () => { show("search"); $("question").focus(); $("question").select(); },
-  "[": () => hop(-1), "]": () => hop(1), p: play, t: () => $("theme").click(), "?": () => $("help").click(),
+  "[": () => hop(-1), "]": () => hop(1), p: play, s: surprise, t: () => $("theme").click(), "?": () => $("help").click(),
 };
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || $("shortcuts").open) return;
@@ -679,6 +762,7 @@ $("save-form").onsubmit = (event) => {
 };
 
 /* ---- start ---- */
+startEffects();
 const place = new URLSearchParams(location.search);
 const wanted = place.get("on") || "";
 setDay(/^\d{4}-\d\d-\d\d$/.test(wanted) && wanted >= FIRST && wanted <= today ? wanted : today);

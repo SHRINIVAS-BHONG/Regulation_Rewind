@@ -1,8 +1,9 @@
 // Movement and small moments of delight. Everything here is skipped, or made instant, for
-// people who have asked their device to reduce motion.
+// people who have asked their device to reduce motion, or who switched effects off.
 import { el } from "/static/datepicker.js";
 
-export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => document.documentElement.classList.contains("calm")
+  || matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const wait = (time) => new Promise((done) => setTimeout(done, time));
 
 // The new colours spread out from the button, like ink from a drop.
