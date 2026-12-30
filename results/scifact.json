@@ -1,0 +1,7 @@
+{
+  "questions": 300,
+  "model": "BAAI/bge-small-en-v1.5",
+  "words": 0.6909,
+  "meaning": 0.7127,
+  "both": 0.7261
+}

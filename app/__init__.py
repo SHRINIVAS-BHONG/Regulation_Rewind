@@ -1,3 +1,0 @@
-"""
-StrataSearch application package.
-"""

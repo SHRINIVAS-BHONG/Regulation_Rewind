@@ -1,186 +1,113 @@
-# StrataSearch — Enterprise Hybrid Retrieval & Document Intelligence Platform
+# StrataSearch
 
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
-[![Redis](https://img.shields.io/badge/Redis-7.0-DC382D?logo=redis&logoColor=white)](https://redis.io)
-[![Celery](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev)
-[![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
+**Search regulations as they stood on any date, and find company policies that cite outdated rules.**
 
-StrataSearch is a production-grade, client-ready **Enterprise Hybrid Retrieval & Document Intelligence Platform**. It unifies dense semantic vector retrieval (pgvector HNSW with 384-dimensional cosine distance) and sparse lexical retrieval (PostgreSQL GIN tsvector full-text search) using Reciprocal Rank Fusion (RRF), delivering sub-15ms cached query responses, multi-format document ingestion, and cascading lifecycle management.
+![A policy checked against the rules it cites](docs/policy-check.png)
 
----
+## The problem
 
-## Architecture Overview
+Rules change, but documents stay. A bank's policy, reviewed in 2018, still quotes a test that regulators replaced in 2021. An auditor asks what the rule said on the day a loan was made. Ordinary document search answers neither question: it treats every version as equally true, or keeps only the latest.
 
-StrataSearch is engineered across five decoupled tiers:
+StrataSearch answers three:
+
+- **What was the rule on this date?** Every result was in force on the day you choose.
+- **What changed, and why?** Any two versions compared word by word, with the official notices that announced the change.
+- **Which of our policies are out of date?** Drop one in, and see which of the rules it cites have changed since its last review. No account is needed, and the file is not kept.
+
+It covers 22 US regulations in four areas, with every amendment since January 2017:
+
+| Area | Examples |
+|---|---|
+| Lending and credit | Truth in Lending, credit reporting, debt collection |
+| Payments and accounts | Electronic transfers, savings accounts |
+| Privacy and security | HIPAA, children's online privacy, the FTC Safeguards Rule |
+| Money laundering | Bank Secrecy Act |
+
+Two official sources are combined: the text from the [eCFR](https://www.ecfr.gov), and the reasons for changes from the [Federal Register](https://www.federalregister.gov). A notice was found for 134 of the 165 days on which a regulation changed.
+
+![Searching a rule on a past date](docs/search.png)
+
+## Results
+
+Measured on 512 questions about 174 different rules, each asked about a random date between 2017 and 2026. The questions and answers come from the regulations themselves: where one rule cites another, the citation is hidden and search has to find it.
+
+| Search | Right rule, right version, in the top five | Top-five results not in force that day | StrataSearch finds more, points [95% interval] |
+|---|---|---|---|
+| Common hybrid search, no dates (this project's first design) | 60.9% | 15.1% | +11.9 [8.3, 15.7] |
+| Only today's text | 66.2% | 9.4% | +6.6 [4.3, 9.2] |
+| Every version, no dates | 67.8% | 11.4% | +5.1 [3.1, 7.2] |
+| Search first, drop wrong dates afterwards | 68.8% | 0.0% | +4.1 [2.2, 6.2] |
+| **StrataSearch** | 72.9% | 0.0% | baseline |
+
+- Zero in the third column is by design, not luck: the database never returns text from another date. The other rows show how often that matters.
+- **Merging both searches is not proven better than meaning alone** here: 72.9% against 71.5%, with an interval of [-1.4, 4.2]. It is clearly better than words alone (67.0%).
+- **Spelling.** With three words of each question misspelled by a program, 97% of the words were restored exactly, and results returned to 72.9% from 70.5%. It wrongly changed 0.6% of correctly spelled questions.
+- **Admitting there is no answer.** On 50 new everyday questions, it turned away 21 of 25 about other subjects ("Which wine goes with fish?") and none of the 25 it covers. The project's author wrote these, so treat them as a rough guide.
+- **Check against a public benchmark.** On SciFact, with answers judged by people, word search scores 0.691 (nDCG@10). The [BEIR paper](https://arxiv.org/abs/2104.08663) reports 0.665 for BM25. Both searches merged score 0.726.
+- **Speed.** Half of all searches take under 68 ms and 95 of 100 under 86 ms, on a laptop, one at a time, without caching. With spelling correction and the other checks, a short question takes about 81 ms.
+
+## How it works
 
 ```text
-                                 +-----------------------------------------------+
-                                 |            Web Browser / API Client           |
-                                 +-----------------------+-----------------------+
-                                                         |
-                                                         v
-                                 +-----------------------------------------------+
-                                 |         StrataSearch FastAPI Gateway          |
-                                 |   (Lifespan Warmup, Rate Limiter, Cache)     |
-                                 +-----------+-----------------------+-----------+
-                                             |                       |
-               [POST /api/v1/documents/*]    |                       |    [POST /api/v1/search]
-               (Asynchronous Ingestion Job)  |                       |    (Hybrid RRF Retrieval)
-                                             v                       v
-                         +-----------------------+       +-----------------------+
-                         | Redis Queue / In-Proc |       |   Redis SHA-256 Cache |
-                         | (Single-Node Fallback)|       |   (In-Memory LRU)     |
-                         +-----------+-----------+       +-----------+-----------+
-                                     |                               | (On Cache Miss)
-                                     v                               v
-                         +-----------------------+       +-----------------------+
-                         | Celery Ingestion Pool |       |   Hybrid RRF Engine   |
-                         | - PyMuPDF / Tesseract |       | - Dense: pgvector     |
-                         | - python-docx / bs4   |       | - Sparse: GIN tsvector|
-                         | - all-MiniLM-L6-v2    |       | - RRF: 1 / (k + rank) |
-                         +-----------+-----------+       +-----------+-----------+
-                                     |                               |
-                                     +---------------+---------------+
-                                                     |
-                                                     v
-                                 +-----------------------------------------------+
-                                 |            PostgreSQL 16 + pgvector           |
-                                 |  - documents metadata table                   |
-                                 |  - document_chunks table (ON DELETE CASCADE)  |
-                                 |  - HNSW Index (Cosine Distance, m=16, ef=64)  |
-                                 |  - GIN Index (to_tsvector English)            |
-                                 +-----------------------------------------------+
+eCFR snapshots ─► split by the rule's own paragraphs ─► keep each text once, with its dates
+                                                               │
+question + date ─► by meaning (vectors) ─┐                     ▼
+                                         ├─► merge ranks ◄─ PostgreSQL
+                └► by words (BM25) ──────┘
 ```
 
----
+1. **Text is stored once, with the dates it was in force.** A new version usually changes a few paragraphs. Keeping the rest once takes 13,117 passages instead of 31,453.
+2. **The date is part of the search**, not a filter applied afterwards. Otherwise old versions fill the shortlist and push the right answer out.
+3. **Two searches are merged.** Meaning finds "ring me about money I owe". Words find "§ 1026.43".
+4. **If the best match belongs to another time, it says so:** "This rule took effect on 30 Nov 2021."
+5. **Questions are typed by people.** Misspelled words are corrected, and it says so. "HIPAA" or "Reg Z" limits the search to that regulation, and "1026.43" opens that rule. If nothing matches well, it says that instead of showing its nearest guess.
+6. **PostgreSQL separates companies.** Row-level security hides other companies' policies even if the code forgets to.
 
-## Core Capabilities
+The reasons behind each choice, and what was tried and dropped, are in [docs/DESIGN.md](docs/DESIGN.md).
 
-- **Zero-Framework "Strata Obsidian" UI**: Hand-crafted, modern dark-mode frontend built with pure HTML5, vanilla CSS3 custom properties, and native ES6 JavaScript (`fetch`, `async/await`). Zero external CSS/JS frameworks (no Tailwind CDN, no React/Vue/npm overhead).
-- **Multi-Format Document Parsing**:
-  - **PDF**: Fast extraction via PyMuPDF with automatic 200-DPI pytesseract OCR fallback for scanned documents (<30 digital characters).
-  - **DOCX**: Complete paragraph and table text extraction via `python-docx`.
-  - **Plaintext & Data**: UTF-8 decoding and NUL-byte (`\x00`) sanitization for `.txt`, `.md`, and `.csv`.
-  - **Web Articles & Docs**: Automated HTTP web scraping via `httpx` + `BeautifulSoup4` with boilerplate stripping (`<nav>`, `<footer>`, `<script>`, `<style>`).
-- **Pre-Warmed Hybrid RRF Search**: Combines pgvector HNSW cosine ranking and PostgreSQL GIN full-text ranking using Reciprocal Rank Fusion:
-  $$RRF(d) = \frac{1}{k + \text{rank}_{\text{dense}}(d)} + \frac{1}{k + \text{rank}_{\text{sparse}}(d)}$$
-- **Document-Scoped Retrieval**: Filter search results to specific documents (`doc_id` or filename) while maintaining sub-15ms execution latency.
-- **Cascading Metadata & Vector Purge**: Removing a document from the registry automatically purges all associated vector chunks and embeddings via SQL `ON DELETE CASCADE`.
-- **Dual-Mode Deployment**: Supports both enterprise distributed multi-container deployment (Celery workers + Redis) and zero-dependency single-node cloud deployment (`SINGLE_NODE_MODE=true` on Render Starter).
-- **Sub-2-Second Container Cold Start**: Docker image pre-bakes `all-MiniLM-L6-v2` neural model weights into image layers during build, eliminating network download overhead during container initialization.
+## Run it
 
----
+Needs Docker and Python 3.11 or newer.
 
-## REST API Reference
-
-All endpoints are versioned under `/api/v1` and document schemas are strictly validated via Pydantic v2:
-
-| HTTP Method | Endpoint | Description | Request Body / Params | Response |
-|---|---|---|---|---|
-| `GET` | `/` | Web dashboard or service metadata | Header: `Accept: text/html` or `application/json` | HTML / JSON |
-| `GET` | `/ui` | Direct access to StrataSearch workbench | None | `text/html` |
-| `POST` | `/api/v1/documents/upload` | Upload & enqueue multiple documents (up to 25MB each) | Multipart form `files` (`.pdf`, `.docx`, `.txt`, `.md`, `.csv`) | `202 Accepted` (List of Document Records) |
-| `POST` | `/api/v1/documents/url` | Scrape, sanitize, and index web page | JSON: `{"url": "https://...", "title": "Optional"}` | `202 Accepted` (Document Record) |
-| `GET` | `/api/v1/documents` | List document registry with corpus statistics | None | `200 OK` (`documents`, `total_documents`, `total_chunks`, `total_size_bytes`) |
-| `DELETE` | `/api/v1/documents/{doc_id}` | Delete document and cascade vector purge | Path parameter: `doc_id` | `200 OK` (`{"status": "deleted", "doc_id": "..."}`) |
-| `POST` | `/api/v1/search` | Execute hybrid RRF, dense, or sparse search | JSON: `{"query": "...", "top_k": 5, "mode": "hybrid", "rrf_k": 60, "source_filter": null}` | `200 OK` (`results`, `latency_ms`, `cache_hit`, `strategy_used`) |
-| `DELETE` | `/api/v1/cache` | Invalidate active query search caches | None | `200 OK` (`{"status": "cleared", "keys_purged": N}`) |
-| `GET` | `/api/v1/health` | Live diagnostic probe of all subsystems | None | `200 OK` (`{"status": "healthy", "subsystems": {...}}`) |
-
----
-
-## Deployment Guides
-
-### Option 1: Multi-Container Production Stack (Docker Compose)
-
-The multi-container stack runs PostgreSQL 16 with pgvector, Redis 7, the FastAPI Gateway, and the Celery worker pool:
-
-```bash
-# 1. Clone repository
-git clone https://github.com/your-org/stratasearch.git
-cd stratasearch
-
-# 2. Build and launch all 4 containers
-docker compose up --build -d
-
-# 3. Verify health status
-curl -f http://localhost:8000/api/v1/health
+```powershell
+docker compose up -d db
+python -m venv .venv
+.venv\Scripts\activate                        # macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+python -m strata.ecfr                         # download the rules, about 15 minutes
+python -m strata.ingest                       # load them, about 8 minutes the first time
+python -m strata serve                        # http://127.0.0.1:8020, API docs at /docs
+python -m strata create-company "My Company"  # optional: a key for saving policies
 ```
 
-The stack exposes:
-- **Web UI & REST API Gateway**: `http://localhost:8000`
-- **Interactive OpenAPI Documentation**: `http://localhost:8000/docs`
-- **PostgreSQL 16 (pgvector)**: `localhost:5432`
-- **Redis Cache & Message Broker**: `localhost:6379`
+Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real.
 
-### Option 2: Single-Service Cloud Deployment (Render Blueprint)
-
-Deploy StrataSearch on Render with a single web service and managed PostgreSQL (pgvector). The single-node engine handles document ingestion synchronously and falls back to thread-safe in-memory LRU caching, removing the need for an external Redis instance:
-
-1. Connect your repository to **Render** (`https://dashboard.render.com`).
-2. Select **New Blueprint Instance** and reference the repository.
-3. Render automatically reads `render.yaml`, provisions the `stratasearch-db` database, sets `SINGLE_NODE_MODE=true`, and launches the web container with built-in health probes at `/api/v1/health`.
-
-### Option 3: Local Development (Bare Metal)
-
-#### Prerequisites
-- Python 3.11+
-- PostgreSQL 16 with `pgvector` extension enabled
-- Redis 7.0+ (optional when `SINGLE_NODE_MODE=true`)
-- Tesseract OCR (installed and available on system path)
-
-#### Setup Steps
-```bash
-# 1. Create and activate virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: .\venv\Scripts\Activate.ps1
-
-# 2. Install pinned dependencies
-pip install -r requirements.txt
-
-# 3. Configure environment variables (.env)
-export DATABASE_URL="postgresql://postgres:password@localhost:5432/hybrid_rag"
-export REDIS_URL="redis://localhost:6379/0"
-export EMBEDDING_MODEL="all-MiniLM-L6-v2"
-export SINGLE_NODE_MODE="true"  # Set to "false" if running Celery worker
-
-# 4. Launch FastAPI development server
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```powershell
+pytest                                        # 96 tests, about 20 s
+python -m strata.evaluate                     # the results table, about a minute
+python -m strata.typed_questions              # spelling and unmatched questions, about a minute
 ```
 
----
+Everything can also run in Docker: `docker compose run --rm load`, then `docker compose --profile web up`.
 
-## Cold Start & Performance Optimization
+## Limits
 
-In containerized deployments, downloading neural model weights during container boot introduces 15–30 second cold-start delays. StrataSearch's multi-stage `Dockerfile` executes a pre-caching stage during the build phase:
+- **Not legal advice.** The eCFR is not the official legal edition of these rules. Compliance deadlines that differ from the date the text changed are not tracked.
+- **The policy check follows written citations.** It does not notice a policy that relies on a rule without naming it, and it does not judge whether a policy complies.
+- **The test questions come from legal text**, not from people typing into a search box. Everyday questions may do better or worse. For example, "large cash payment" misses the rule on "transactions in currency".
+- It finds and quotes text. It does not write answers.
+- Scanned PDFs need text recognition (OCR) first.
+- **A notice explains a regulation, not one rule in it.** When several took effect on the same day, some may be about other rules.
+- It has not been deployed or used by a real company.
 
-```dockerfile
-# Builder stage caches weights into /root/.cache/huggingface
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+## Code map
 
-# Runner stage copies pre-cached weights into final minimal image
-COPY --from=builder /root/.cache/huggingface /root/.cache/huggingface
-```
-
-This guarantees sub-2-second container initialization and immediate readiness for live inference without requiring external internet connectivity at runtime.
-
----
-
-## Verification & Testing
-
-StrataSearch includes an automated test suite verifying database operations, OCR fallback, multi-format parsing, hybrid search math, API gateways, and packaging specifications:
-
-```bash
-# Execute full test suite
-python -m pytest tests -v
-```
-
-All 155+ unit, integration, and contract tests run with mock isolation, allowing execution in developer environments without live external database daemons.
-
----
-
-## License
-
-Enterprise Proprietary Commercial License. All rights reserved.
+| File | Role |
+|---|---|
+| `strata/ecfr.py`, `parse.py` | Download the rules and notices, split them, work out their dates |
+| `strata/ingest.py`, `schema.sql` | Load and index, database rules |
+| `strata/search.py` | Dated search |
+| `strata/ask.py`, `spelling.py` | Typed questions: spelling, names, rule numbers, no match |
+| `strata/history.py`, `policies.py` | Comparing versions, checking policies |
+| `strata/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
+| `strata/api.py`, `static/` | Web app |

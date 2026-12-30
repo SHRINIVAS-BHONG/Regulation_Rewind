@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StrataSearch</title>
+<meta name="description" content="Search regulations as they stood on any day since 2017.">
+<link rel="icon" href="/static/icon.svg">
+<link rel="preload" href="/static/font/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "";</script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="30" height="30">StrataSearch</a>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" id="tab-search" aria-controls="view-search" aria-selected="true">Search rules</button>
+    <button role="tab" id="tab-policies" aria-controls="view-policies" aria-selected="false" tabindex="-1">Check a policy</button>
+  </nav>
+  <button id="theme" type="button" class="quiet">Dark</button>
+</header>
+
+<main>
+  <section id="view-search" role="tabpanel" aria-labelledby="tab-search">
+    <div class="hero">
+      <h1>What did the rule say that day?</h1>
+      <p id="scope">US rules on lending, payments, privacy and money laundering, with every change since 2017.</p>
+    </div>
+    <form id="search-form" role="search">
+      <div class="field">
+        <label for="question">Your question</label>
+        <input id="question" type="search" role="combobox" autocomplete="off" spellcheck="true" minlength="2" maxlength="1000"
+          aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list"
+          placeholder="When can a debt collector call me?">
+        <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+      </div>
+      <div class="field when">
+        <span class="label" id="day-label">Rules as of</span>
+        <button id="day" type="button" class="date" aria-describedby="day-label"></button>
+      </div>
+      <button class="primary">Search</button>
+    </form>
+
+    <div id="timeline">
+      <output id="bubble" for="slider"></output>
+      <svg id="bars" aria-hidden="true" preserveAspectRatio="none"></svg>
+      <input id="slider" type="range" min="0" step="1" aria-label="Rules as of this day">
+      <div id="years" aria-hidden="true"></div>
+    </div>
+
+    <div id="areas" role="group" aria-label="Topic"></div>
+
+    <div id="welcome">
+      <h2>Try one of these</h2>
+      <div id="examples"></div>
+    </div>
+
+    <div class="columns">
+      <div id="list">
+        <div id="message" role="status"></div>
+        <ol id="results"></ol>
+      </div>
+      <article id="reader" tabindex="-1" aria-labelledby="reader-title" hidden>
+        <button id="close" type="button" class="quiet">Close</button>
+        <p id="reader-area" class="from"></p>
+        <h2 id="reader-title"></h2>
+        <p id="reader-meta" class="soft"></p>
+        <div id="versions" role="group" aria-label="Versions of this rule"></div>
+        <label class="inline">Show changes since <select id="before"></select></label>
+        <div id="why"></div>
+        <div id="reader-text"></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="view-policies" role="tabpanel" aria-labelledby="tab-policies" hidden>
+    <div class="hero">
+      <h1>Is your policy out of date?</h1>
+      <p>Drop in a company policy. You will see which of the rules it quotes have changed since it was last reviewed.</p>
+    </div>
+    <form id="policy-form">
+      <label id="drop" for="file">
+        <strong id="file-name">Drop a policy here, or choose a file</strong>
+        <span class="soft">PDF, Word, text or Markdown, up to 5 MB. The file is checked and not kept.</span>
+        <input id="file" type="file" accept=".pdf,.docx,.txt,.md">
+      </label>
+      <div class="row">
+        <div class="field when">
+          <span class="label" id="reviewed-label">Last reviewed on</span>
+          <button id="reviewed" type="button" class="date" aria-describedby="reviewed-label"></button>
+        </div>
+        <button class="primary">Check policy</button>
+        <button id="sample" type="button">Try a sample policy</button>
+      </div>
+    </form>
+    <p id="policy-status" role="status"></p>
+    <div id="report"></div>
+    <details id="company">
+      <summary>Save policies for your company</summary>
+      <p class="soft">Saved policies stay private to your company and can be checked again later. You need an access key, made with <code>python -m strata create-company "My Company"</code>.</p>
+      <form id="save-form">
+        <label>Access key <input id="key" type="password" autocomplete="off"></label>
+        <label>Name for this policy <input id="title" maxlength="200" autocomplete="off"></label>
+        <button id="save" type="submit">Save policy</button>
+        <button id="load" type="button">Show saved policies</button>
+      </form>
+      <p id="save-status" role="status"></p>
+      <div id="policies"></div>
+    </details>
+  </section>
+</main>
+<footer>Text from the official <a href="https://www.ecfr.gov">eCFR</a> and <a href="https://www.federalregister.gov">Federal Register</a>. Not legal advice.</footer>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

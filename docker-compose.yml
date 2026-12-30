@@ -1,90 +1,33 @@
-version: '3.8'
-
+# The name is deliberate: another project on this machine already uses "stratasearch".
+name: strata-asof
 services:
-  postgres:
+  db:
     image: pgvector/pgvector:pg16
-    container_name: stratasearch-postgres
-    restart: unless-stopped
-    ports:
-      - "5432:5432"
     environment:
-      POSTGRES_DB: hybrid_rag
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_USER: strata
+      POSTGRES_PASSWORD: local-development-only
+      POSTGRES_DB: strata
+    command: postgres -c max_connections=200
+    ports: ["127.0.0.1:5546:5432"]
+    volumes: ["strata_db:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d hybrid_rag"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-
-  redis:
-    image: redis:7-alpine
-    container_name: stratasearch-redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 3s
-
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: stratasearch-api
-    restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-    ports:
-      - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql://postgres:password@postgres:5432/hybrid_rag
-      REDIS_URL: redis://redis:6379/0
-      EMBEDDING_MODEL: all-MiniLM-L6-v2
-      SINGLE_NODE_MODE: "false"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: stratasearch-worker
-    restart: unless-stopped
-    command: celery -A app.worker.celery_app worker --loglevel=info
-    environment:
-      DATABASE_URL: postgresql://postgres:password@postgres:5432/hybrid_rag
-      REDIS_URL: redis://redis:6379/0
-      EMBEDDING_MODEL: all-MiniLM-L6-v2
-      SINGLE_NODE_MODE: "false"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
+      test: ["CMD-SHELL", "pg_isready -U strata"]
+      interval: 2s
+      retries: 30
+  load: # downloads and loads the regulations once: docker compose run --rm load
+    build: .
+    profiles: [load]
+    environment: &env
+      STRATA_DATABASE_URL: postgresql://strata:local-development-only@db:5432/strata
+    command: sh -c "python -m strata.ecfr && python -m strata.ingest"
+    volumes: ["ecfr:/app/data"]
+    depends_on: {db: {condition: service_healthy}}
+  web:
+    build: .
+    profiles: [web]
+    environment: *env
+    ports: ["127.0.0.1:8020:8020"]
+    depends_on: {db: {condition: service_healthy}}
 volumes:
-  postgres_data:
-  redis_data:
+  strata_db:
+  ecfr:

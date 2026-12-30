@@ -1,0 +1,25 @@
+{
+  "spelling": {
+    "questions": 512,
+    "misspelled_words": 1506,
+    "restored_exactly": 0.9714,
+    "correct_questions_wrongly_changed": 0.0059,
+    "found_in_top_five": {
+      "spelled_correctly": 0.7285,
+      "misspelled": 0.7051,
+      "misspelled_then_corrected": 0.7285
+    }
+  },
+  "nothing_matches_used_to_choose_the_cutoff": {
+    "covered": 70,
+    "covered_but_refused": 0,
+    "not_covered": 70,
+    "not_covered_and_refused": 60
+  },
+  "nothing_matches_new_questions": {
+    "covered": 25,
+    "covered_but_refused": 0,
+    "not_covered": 25,
+    "not_covered_and_refused": 21
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "questions": 222,
+  "meaning_only": {
+    "found": 0.6847,
+    "first": 0.3874,
+    "mrr": 0.5209,
+    "not_in_force": 0.0,
+    "seconds": 1.6
+  },
+  "words_only": {
+    "found": 0.7072,
+    "first": 0.3468,
+    "mrr": 0.5037,
+    "not_in_force": 0.0,
+    "seconds": 1.2
+  },
+  "stratasearch": {
+    "found": 0.7477,
+    "first": 0.3874,
+    "mrr": 0.5474,
+    "not_in_force": 0.0,
+    "seconds": 1.4
+  },
+  "with_reranker": {
+    "found": 0.7162,
+    "first": 0.3694,
+    "mrr": 0.5175,
+    "not_in_force": 0.0,
+    "seconds": 92.8
+  }
+}
