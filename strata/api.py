@@ -141,12 +141,26 @@ def create_app(address: str | None = None) -> FastAPI:
             ).fetchall()
         return {**row, "on": day, "rules": rules}
 
+    @app.get("/api/find")
+    def find(regulation: str, kind: Kind, number: str):
+        """A section's current id. Links use names, because ids change when rules are reloaded."""
+        with session() as conn:
+            row = conn.execute(
+                """SELECT id, heading FROM sections
+                   WHERE regulation = %s AND kind = %s AND number = %s""",
+                (regulation, kind, number),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "no such section")
+            return {**row, "changed": history.versions(conn, row["id"])[-1]["start"]}
+
     @app.get("/api/sections/{section_id}")
     def section(section_id: int, org: Org, on: date | None = None):
         day = on or date.today()
         with session(org) as conn:
             row = conn.execute(
-                """SELECT s.id, s.kind, s.number, s.heading, r.name AS regulation, r.area
+                """SELECT s.id, s.kind, s.number, s.heading, s.regulation AS key,
+                          r.name AS regulation, r.area
                    FROM sections s LEFT JOIN regulations r ON r.key = s.regulation
                    WHERE s.id = %s""",
                 (section_id,),

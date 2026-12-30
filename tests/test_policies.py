@@ -300,3 +300,15 @@ def test_browsing_a_regulation(client):
         rules = client.get("/api/regulations/12-1099", params={"on": day}).json()["rules"]
         assert sorted(r["number"] for r in rules) == numbers
     assert client.get("/api/regulations/99-1").status_code == 404
+
+
+def test_a_link_finds_a_rule_by_name(client):
+    rule = {"regulation": "12-1099", "kind": "rule", "number": "1099.5"}
+    found = client.get("/api/find", params=rule).json()
+    assert found["changed"] == "2022-01-01"
+    opened = client.get(f"/api/sections/{found['id']}").json()
+    assert (opened["key"], opened["number"]) == ("12-1099", "1099.5")
+    other = client.get("/api/find", params=rule | {"regulation": "31-1099"})
+    assert other.status_code == 404
+    policy = client.get("/api/find", params=rule | {"kind": "policy", "number": "Collections"})
+    assert policy.status_code == 404

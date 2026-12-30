@@ -27,6 +27,8 @@ Two official sources are combined: the text from the [eCFR](https://www.ecfr.gov
 
 ![Searching a rule on a past date](docs/search.png)
 
+Also in the page: play the years like a film and watch answers change, follow a rule and be told when it changes, share a link to a rule on a day, and print a policy report. Followed rules and recent questions stay in your browser.
+
 ## Results
 
 Measured on 512 questions about 174 different rules, each asked about a random date between 2017 and 2026. The questions and answers come from the regulations themselves: where one rule cites another, the citation is hidden and search has to find it.
@@ -83,7 +85,7 @@ python -m strata create-company "My Company"  # optional: a key for saving polic
 Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real.
 
 ```powershell
-pytest                                        # 96 tests, about 20 s
+pytest                                        # 97 tests, about 20 s
 python -m strata.evaluate                     # the results table, about a minute
 python -m strata.typed_questions              # spelling and unmatched questions, about a minute
 ```
@@ -98,6 +100,7 @@ Everything can also run in Docker: `docker compose run --rm load`, then `docker 
 - It finds and quotes text. It does not write answers.
 - Scanned PDFs need text recognition (OCR) first.
 - **A notice explains a regulation, not one rule in it.** When several took effect on the same day, some may be about other rules.
+- Following a rule shows a notice when you open the page. It does not send emails.
 - It has not been deployed or used by a real company.
 
 ## Code map

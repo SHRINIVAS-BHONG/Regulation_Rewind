@@ -1,4 +1,5 @@
 import { datePicker, el, iso, ms, nice, today, MONTHS } from "/static/datepicker.js";
+import { calm, confetti, countUp, lens, spreadFrom, toast, wait } from "/static/motion.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86400000, FIRST = "2017-01-01", START = ms(FIRST), WHOLE = ms(today) - START;
@@ -30,8 +31,8 @@ const from = (area, text) => {
 
 /* ---- choosing the day ---- */
 const changes = new Map(); // day -> how many rule texts changed
-let day = today;
-const dayPicker = datePicker($("day"), { value: today, min: FIRST, marks: () => changes, onpick: (d) => { setDay(d); again(); } });
+let day = today, rule = ""; // the open rule, as "12-1026/rule/1026.43"
+const dayPicker = datePicker($("day"), { value: today, min: FIRST, marks: () => changes, onpick: (d) => { stop(); setDay(d); again(); } });
 const slider = $("slider");
 slider.max = WHOLE / DAY;
 
@@ -42,10 +43,10 @@ function setDay(value) {
   const share = (ms(day) - START) / WHOLE;
   slider.setAttribute("aria-valuetext", nice(day, "long"));
   $("bubble").textContent = day === today ? "Today" : nice(day);
-  $("timeline").style.setProperty("--at", share);
+  document.documentElement.style.setProperty("--at", share);
   for (const bar of $("bars").children) bar.classList.toggle("past", +bar.dataset.at <= share);
 }
-slider.oninput = () => setDay(iso(START + slider.value * DAY));
+slider.oninput = () => { stop(); setDay(iso(START + slider.value * DAY)); };
 slider.onchange = () => again();
 
 function drawBars() {
@@ -59,8 +60,10 @@ function drawBars() {
     const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     for (const [k, v] of Object.entries({ x: at * 1000, y: 44 - height, width: 6, height, rx: 1.5 })) bar.setAttribute(k, v);
     bar.dataset.at = at;
+    bar.style.animationDelay = `${at * 700}ms`;
     svg.append(bar);
   }
+  lens(slider, svg);
   slider.onpointermove = (event) => {
     const box = svg.getBoundingClientRect();
     const month = iso(START + Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * WHOLE).slice(0, 7);
@@ -73,6 +76,41 @@ function drawBars() {
   }
   setDay(day);
 }
+
+/* ---- moving through time ---- */
+const changeDays = () => [FIRST, ...changes.keys(), today].filter((d, i, all) => all.indexOf(d) === i);
+function hop(step) {
+  stop();
+  const days = changeDays();
+  const next = step > 0 ? days.find((d) => d > day) : days.findLast((d) => d < day);
+  if (!next) return toast(step > 0 ? "That is the latest day." : "The records begin here.");
+  setDay(next); again();
+}
+$("earlier").onclick = () => hop(-1);
+$("later").onclick = () => hop(1);
+
+let playing = 0; // changes when playing stops, which ends the loop below
+function stop() {
+  playing++;
+  $("play").textContent = "Play the years";
+  document.body.classList.remove("playing");
+}
+async function play() {
+  if (document.body.classList.contains("playing")) return stop();
+  const run = ++playing, asked = $("question").value.trim().length > 1;
+  $("play").textContent = "Pause";
+  document.body.classList.add("playing");
+  if (day === today) setDay(FIRST);
+  for (const next of changeDays().filter((d) => d >= day)) {
+    const pause = wait(asked ? 420 : 110); // slower when there are results to read
+    setDay(next);
+    if (asked) await runSearch();
+    await pause;
+    if (run !== playing) return;
+  }
+  stop();
+}
+$("play").onclick = play;
 
 /* ---- topic ---- */
 let regulations = [], topic = { label: "All topics", keys: [] };
@@ -102,12 +140,15 @@ const again = () => { if ($("question").value.trim().length > 1) runSearch(); el
 
 function remember() {
   const place = new URLSearchParams();
+  if (rule) place.set("rule", rule);
   if ($("question").value.trim()) place.set("q", $("question").value.trim());
   if (day !== today) place.set("on", day);
   history.replaceState(null, "", place.size ? `?${place}` : "/");
 }
 
+let shownBefore = new Map(); // section -> its text in the last results
 function clearSearch() {
+  rule = "";
   latest++;
   $("results").replaceChildren();
   $("message").replaceChildren();
@@ -117,6 +158,7 @@ function clearSearch() {
 async function runSearch({ exact = false, everywhere = false } = {}) {
   const question = $("question").value.trim();
   hideSuggestions();
+  rule = "";
   if (question.length < 2) { $("question").focus(); return; }
   remember();
   const mine = ++latest;
@@ -130,6 +172,7 @@ async function runSearch({ exact = false, everywhere = false } = {}) {
     if (mine !== latest) return;
     $("reader").hidden = true;
     showAnswer(found, question);
+    if (found.match === "good" && !document.body.classList.contains("playing")) keepRecent(question);
   } catch (error) {
     if (mine === latest) { $("results").replaceChildren(); $("message").replaceChildren(note("That search did not work", error.message)); }
   } finally { if (mine === latest) document.body.classList.remove("busy"); }
@@ -141,7 +184,18 @@ function note(title, text, ...more) {
 
 function showAnswer(found, question) {
   const parts = [], words = found.searched_for.toLowerCase().match(/[a-z]{4,}/g) || [];
-  const list = (hits) => $("results").replaceChildren(...hits.map((hit) => result(hit, words)));
+  const list = (hits) => {
+    const same = $("results").dataset.for === found.searched_for;
+    $("results").replaceChildren(...hits.map((hit, i) => {
+      const item = result(hit, words), old = shownBefore.get(hit.section_id);
+      // The same question on another day: point out what is different instead of fading all in.
+      if (!same) item.style.animationDelay = `${i * 45}ms`;
+      else item.className = old === hit.text ? "still" : "fresh";
+      return item;
+    }));
+    $("results").dataset.for = found.searched_for;
+    shownBefore = new Map(hits.map((hit) => [hit.section_id, hit.text]));
+  };
   if (found.corrected) {
     parts.push(el("p", { className: "spelling" }, "Showing results for ", el("strong", { textContent: found.searched_for }), ". ",
       button(`Search for “${question}” instead`, () => runSearch({ exact: true }), "link")));
@@ -259,12 +313,26 @@ $("search-form").onsubmit = (event) => { event.preventDefault(); runSearch(); };
 
 /* ---- reading and comparing ---- */
 let reading = null;
+const link = (s) => `${s.key}/${s.kind}/${s.number}`;
+const findRule = (name) => {
+  const [regulation, kind, ...number] = name.split("/");
+  return api(`/api/find?${new URLSearchParams({ regulation, kind, number: number.join("/") })}`);
+};
+async function openRule(name, options) {
+  try { await read((await findRule(name)).id, options); }
+  catch { toast("That rule could not be found."); }
+}
 async function read(id, { highlight = "", before = "", on = day } = {}) {
   try {
     const section = await api(`/api/sections/${id}?on=${on}`, auth());
     const { versions } = section, last = versions[versions.length - 1];
     const at = (d) => versions.find((v) => v.start <= d && (!v.end || d < v.end));
-    reading = { id, highlight, versions, shown: (at(on) || last).start };
+    reading = { id, highlight, versions, shown: (at(on) || last).start, section };
+    const open = section.kind !== "policy"; // a private policy has no public link
+    rule = open ? link(section) : "";
+    remember();
+    $("reader").querySelector(".actions").hidden = !open;
+    nameFollow();
     document.body.classList.add("searching");
     $("reader-area").replaceChildren(from(section.area, section.regulation || "Your policy"));
     $("reader-title").textContent = section.heading;
@@ -275,7 +343,8 @@ async function read(id, { highlight = "", before = "", on = day } = {}) {
       el("option", { value: v.start, textContent: v.start === FIRST ? "2017 text" : nice(v.start) })));
     $("before").value = old && old.start !== reading.shown ? old.start : "";
     $("before").parentElement.hidden = versions.length < 2;
-    $("reader").hidden = false;
+    if ($("reader").hidden) $("reader").hidden = false;
+    else if (!calm()) $("reader").animate({ opacity: [0.3, 1] }, 220);
     await showText();
     if (matchMedia("(max-width: 900px)").matches) $("reader").scrollIntoView({ block: "start" });
     $("reader").focus({ preventScroll: true });
@@ -340,10 +409,86 @@ async function showText() {
 $("before").onchange = showText;
 $("close").onclick = () => {
   $("reader").hidden = true;
+  rule = "";
+  remember();
+  if (!$("question").value.trim() && !$("message").childElementCount) document.body.classList.remove("searching");
   const chosen = $("results").querySelector("[aria-pressed=true]");
   chosen?.setAttribute("aria-pressed", "false");
   (chosen || $("question")).focus();
 };
+
+const copy = async (text, done) => {
+  try { await navigator.clipboard.writeText(text); toast(done); }
+  catch { toast("Your browser did not allow copying."); }
+};
+$("copy-link").onclick = () => {
+  const address = new URL(location.href);
+  address.searchParams.set("on", day); // even for today, or tomorrow it would mean another day
+  copy(address.href, "Link copied. It opens this rule on this day.");
+};
+$("copy-citation").onclick = () => {
+  const { key: regulation, number, kind } = reading.section, title = regulation.split("-")[0];
+  const name = kind === "appendix" ? `${title} CFR, ${number}` : `${title} CFR ${number}${kind === "commentary" ? " (official commentary)" : ""}`;
+  copy(`${name}, as in force on ${nice(day, "long")}`, "Citation copied.");
+};
+
+/* ---- kept in this browser only: followed rules and recent questions ---- */
+const stored = (name) => { try { return JSON.parse(localStorage.getItem(name)) || []; } catch { return []; } };
+const store = (name, value) => localStorage.setItem(name, JSON.stringify(value));
+const following = () => stored("following").find((f) => f.rule === rule);
+function nameFollow() {
+  $("follow").setAttribute("aria-pressed", String(Boolean(following())));
+  $("follow").textContent = following() ? "Following" : "Follow this rule";
+}
+$("follow").onclick = () => {
+  const { section, versions } = reading, was = following();
+  const rest = stored("following").filter((f) => f.rule !== rule);
+  store("following", was ? rest : [{ rule, heading: section.heading, seen: versions[versions.length - 1].start }, ...rest].slice(0, 20));
+  nameFollow(); drawFollowed();
+  toast(was ? "No longer following this rule." : "Following. The first page will tell you if it changes.");
+};
+const row = (heading, detail, onclick, badge = "") => {
+  const open = button("", onclick, "row-link");
+  open.append(el("strong", { textContent: heading }), el("span", { className: "soft", textContent: detail }));
+  if (badge) open.append(el("span", { className: "badge", textContent: badge }));
+  return el("li", {}, open);
+};
+async function drawFollowed() {
+  const all = stored("following");
+  const rows = await Promise.all(all.map(async (f) => {
+    const now = await findRule(f.rule).catch(() => null);
+    const changed = now && now.changed > f.seen;
+    return row(f.heading, now ? `Last changed ${now.changed === FIRST ? "in 2017 or earlier" : nice(now.changed)}` : "Not found any more", () => {
+      setDay(today);
+      if (changed) store("following", stored("following").map((x) => (x.rule === f.rule ? { ...x, seen: now.changed } : x)));
+      openRule(f.rule, { before: changed ? f.seen : "" }).then(drawFollowed);
+    }, changed ? "Changed since you last looked" : "");
+  }));
+  $("watching").hidden = !rows.length;
+  $("watching").querySelector("ul").replaceChildren(...rows);
+}
+function keepRecent(question) {
+  store("recent", [question, ...stored("recent").filter((q) => q.toLowerCase() !== question.toLowerCase())].slice(0, 6));
+  drawRecent();
+}
+function drawRecent() {
+  const all = stored("recent");
+  $("recent").hidden = !all.length;
+  $("recent").replaceChildren(el("span", { className: "soft", textContent: "Your recent questions" }),
+    ...all.map((q) => button(q, () => { $("question").value = q; runSearch(); }, "chip")),
+    button("Clear", () => { store("recent", []); drawRecent(); }, "link"));
+}
+async function drawLately() {
+  const seen = await api(`/api/changes?after=${iso(ms(today) - 365 * DAY)}`);
+  const rules = seen.filter((c) => c.kind !== "appendix").slice(0, 5);
+  const words = { added: "New rule", removed: "Removed", changed: "Changed" };
+  $("lately").hidden = !rules.length;
+  $("lately").querySelector("ul").replaceChildren(...rules.map((c) => row(c.heading, `${words[c.what]} ${nice(c.last_change)}${c.kind === "commentary" ? ", official commentary" : ""}`, () => {
+    const gone = c.what === "removed", before = dayBefore(c.last_change);
+    setDay(gone ? before : today);
+    read(c.section_id, { before: c.what === "changed" ? before : "" });
+  })));
+}
 
 /* ---- first screen ---- */
 const EXAMPLES = [
@@ -357,6 +502,17 @@ $("examples").replaceChildren(...EXAMPLES.map(([question, on, area]) => {
   card.append(from(area, area), el("strong", { textContent: question }), el("span", { className: "soft", textContent: on === today ? "Today" : `As of ${nice(on)}` }));
   return card;
 }));
+
+// The empty box suggests a different question every few seconds.
+let hint = 0;
+setInterval(() => {
+  if (calm() || document.hidden || document.activeElement === $("question") || $("question").value) return;
+  $("question").classList.add("swap");
+  setTimeout(() => {
+    $("question").placeholder = EXAMPLES[++hint % EXAMPLES.length][0];
+    $("question").classList.remove("swap");
+  }, 250);
+}, 4500);
 
 /* ---- tabs and theme ---- */
 function show(name) {
@@ -375,14 +531,35 @@ for (const view of ["search", "policies"]) {
   };
 }
 const dark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-const nameTheme = () => { $("theme").textContent = dark() ? "Light" : "Dark"; $("theme").setAttribute("aria-label", `Use ${dark() ? "light" : "dark"} colours`); };
-$("theme").onclick = () => {
+const nameTheme = () => { document.documentElement.classList.toggle("night", dark()); $("theme").setAttribute("aria-label", `Use ${dark() ? "light" : "dark"} colours`); };
+$("theme").onclick = () => spreadFrom($("theme"), () => {
   const next = dark() ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   localStorage.setItem("theme", next);
   nameTheme();
-};
+});
 nameTheme();
+
+/* ---- keyboard ---- */
+$("help").onclick = () => $("shortcuts").showModal();
+$("shortcuts").onclick = (event) => { if (event.target === $("shortcuts")) $("shortcuts").close(); };
+const KEYS = {
+  "/": () => { show("search"); $("question").focus(); $("question").select(); },
+  "[": () => hop(-1), "]": () => hop(1), p: play, t: () => $("theme").click(), "?": () => $("help").click(),
+};
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || $("shortcuts").open) return;
+  if (event.target.matches("input:not([type=range]), select, textarea")) return;
+  if (event.key === "Escape") {
+    if (document.querySelector(":popover-open")) return;
+    if (document.body.classList.contains("playing")) return stop();
+    if (!$("reader").hidden && !$("view-search").hidden) return $("close").click();
+  }
+  const action = KEYS[event.key.toLowerCase()];
+  if (!action || ($("view-search").hidden && "[]p".includes(event.key.toLowerCase()))) return;
+  event.preventDefault();
+  action();
+});
 
 /* ---- policies ---- */
 const LABELS = {
@@ -396,6 +573,8 @@ function choose(next) {
   if (!next) return;
   file = next;
   $("file-name").textContent = file.name;
+  $("drop").classList.remove("chosen");
+  void $("drop").offsetWidth; // lets the small bounce play again for a second file
   $("drop").classList.add("chosen");
   $("title").value = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
 }
@@ -425,12 +604,19 @@ function policy(report, saved = false) {
     return item;
   });
   const total = items.length, bad = report.findings.filter((f) => f.status !== "current").length;
-  const headline = !total ? "No rules quoted, so nothing to check" : bad ? `${bad} of ${total} quoted rules need a look` : `All ${total} quoted rules are up to date`;
+  const headline = !total ? "No rules quoted, so nothing to check" : bad ? `${bad} of ${total} quoted rules need a look` : total === 1 ? "The quoted rule is up to date" : `All ${total} quoted rules are up to date`;
+  const title = el("h2", { textContent: headline });
+  if (!saved && bad) countUp(title, bad, (n) => headline.replace(/^\d+/, n));
   const card = el("section", { className: "policy" },
-    el("h2", { textContent: headline }),
+    title,
     el("p", { className: "soft", textContent: `${report.title}, last reviewed ${nice(report.reviewed)}` }),
-    total ? el("div", { className: "meter", "aria-hidden": "true" }, ...report.findings.map((f) => el("i", { className: f.status }))) : "",
+    total ? el("div", { className: "meter", "aria-hidden": "true" }, ...report.findings.map((f, i) => {
+      const part = el("i", { className: f.status });
+      part.style.animationDelay = `${i * 70}ms`;
+      return part;
+    })) : "",
     el("ul", {}, ...items));
+  if (!saved && total) card.append(button("Print or save as PDF", () => print()));
   if (saved) card.append(button("Delete policy", async () => {
     if (!confirm(`Delete “${report.title}” and all its versions?`)) return;
     try { await api(`/api/policies/${report.id}`, { method: "DELETE", ...auth() }); await loadPolicies(); }
@@ -456,7 +642,9 @@ async function working(control, status, text, job) {
 }
 const checkFile = (control) => working(control, "policy-status", "Reading the policy and checking each rule…", async () => {
   $("report").replaceChildren();
-  $("report").replaceChildren(policy(await api("/api/check", { method: "POST", body: form() })));
+  const report = await api("/api/check", { method: "POST", body: form() });
+  $("report").replaceChildren(policy(report));
+  if (report.findings.length && !report.needs_review) confetti($("report"));
   $("report").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 });
 $("policy-form").onsubmit = (event) => {
@@ -495,6 +683,7 @@ const place = new URLSearchParams(location.search);
 const wanted = place.get("on") || "";
 setDay(/^\d{4}-\d\d-\d\d$/.test(wanted) && wanted >= FIRST && wanted <= today ? wanted : today);
 drawTopics();
+drawRecent();
 Promise.all([api("/api/about"), api("/api/regulations")]).then(([about, all]) => {
   about.change_dates.forEach((d, i) => changes.set(d, about.changes_per_date[i]));
   changes.delete(FIRST);
@@ -502,5 +691,10 @@ Promise.all([api("/api/about"), api("/api/regulations")]).then(([about, all]) =>
   $("scope").textContent = `${all.length} US regulations on lending, payments, privacy and money laundering, with every change since 2017.`;
   drawBars();
   drawTopics();
-  if (place.get("q")) { $("question").value = place.get("q"); runSearch(); }
+  drawFollowed();
+  drawLately().catch(() => {}); // an extra; the page works without it
+  const wantedRule = place.get("rule");
+  $("question").value = place.get("q") || "";
+  if (place.get("q")) return runSearch().then(() => wantedRule && openRule(wantedRule));
+  if (wantedRule) return openRule(wantedRule);
 }).catch((error) => $("message").replaceChildren(note("StrataSearch is not ready", error.message)));
