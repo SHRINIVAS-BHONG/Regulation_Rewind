@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from strata import accounts, vault
 from strata.__main__ import create_company
 from strata.api import create_app
 from strata.db import DEFAULT_URL, Database, owner
@@ -19,6 +20,7 @@ from strata.ingest import load_regulations
 
 # A throwaway key, so tests never touch the real one.
 os.environ["STRATA_ENCRYPTION_KEY"] = base64.b64encode(secrets.token_bytes(32)).decode()
+accounts.MEMORY, accounts.PASSES = 1024, 1  # quick password hashes
 SERVER = os.environ.get("TEST_DATABASE_SERVER", DEFAULT_URL.rsplit("/", 1)[0])
 KEY = "12-1099"
 REGULATIONS = {
@@ -102,6 +104,8 @@ def address(folder):
     admin.execute(f"CREATE DATABASE {name}")
     with owner(f"{SERVER}/{name}") as conn:
         load_regulations(conn, folder, REGULATIONS, NOTICES)
+        vault.prepare(conn)
+        conn.commit()
     yield f"{SERVER}/{name}"
     admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
     admin.close()
@@ -123,7 +127,8 @@ def conn(database):
 @pytest.fixture(scope="session")
 def client(address):
     app = create_app(address)
-    app.state.uploads.most = app.state.wrong_keys.most = 10_000  # the tests come from one visitor
+    for limit in ("uploads", "wrong_keys", "sign_ins", "sign_ups"):
+        getattr(app.state, limit).most = 10_000  # the tests come from one visitor
     with TestClient(app, base_url="http://localhost") as client:
         yield client
 

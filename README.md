@@ -2,7 +2,7 @@
 
 **Search regulations as they stood on any date, and find company policies that cite outdated rules.**
 
-![A policy checked against the rules it cites](docs/policy-check.png)
+![The first page: a policy goes out of date as the years pass](docs/landing.png)
 
 ## The problem
 
@@ -13,6 +13,8 @@ StrataSearch answers three:
 - **What was the rule on this date?** Every result was in force on the day you choose.
 - **What changed, and why?** Any two versions compared word by word, with the official notices that announced the change.
 - **Which of our policies are out of date?** Drop one in, and see which of the rules it cites have changed since its last review. No account is needed, and the file is not kept.
+
+![A policy checked against the rules it cites](docs/policy-check.png)
 
 It covers 22 US regulations in four areas, with every amendment since January 2017:
 
@@ -65,16 +67,34 @@ question + date ─► by meaning (vectors) ─┐                     ▼
 5. **Questions are typed by people.** Misspelled words are corrected, and it says so. "HIPAA" or "Reg Z" limits the search to that regulation, and "1026.43" opens that rule. If nothing matches well, it says that instead of showing its nearest guess.
 6. **Company data is encrypted and kept apart.** See below.
 
+## Company documents never train AI
+
+- **There is no training step.** The language model only turns text into numbers for search. Tests check that its files are the same before and after a policy is saved, and that the vocabulary, word statistics and public index did not change either.
+- **No outside AI service.** The model runs inside this program. Once started, the program blocks its own connections to other computers, and a test proves the app still works. This covers the program's own Python code. For a guarantee that covers everything on the server, also block outgoing traffic in the firewall.
+
+## Accounts
+
+| | |
+|---|---|
+| **Roles** | Viewers read policies, editors also save and delete them, admins manage people and data |
+| **Joining** | An admin makes a single-use invitation link, valid for 7 days |
+| **Access token** | A signed JWT, valid for 10 minutes, kept only in the page's memory |
+| **Refresh token** | Random, in a cookie that scripts cannot read, replaced on every use. If an old one is used again, that sign-in ends, because someone may have stolen it |
+| **Passwords** | Hashed with Argon2id, at least 12 characters, obvious ones refused, guessing limited |
+| **Two-step sign-in** | Optional codes from an authenticator app. Each code works once |
+| **Devices** | Everyone sees where they are signed in and can end any of it |
+| **Activity log** | Who opened, saved or changed what. The web app can add to it but not edit it |
+| **Leaving** | Removing a person works at once. An admin can download everything or delete the company |
+
 ## Protecting company data
 
 - **A stolen database or backup does not reveal policies.** Their text, titles, search index and the company's name are encrypted (AES-256-GCM) before they reach PostgreSQL's tables. The secret is kept outside the database. Each company has its own key.
 - **Companies cannot see each other.** PostgreSQL hides other companies' rows even if the code forgets to, and an encrypted row moved to another company does not open.
-- **Access keys** are 256 random bits, and only a hash is stored. Ten wrong tries block a visitor for five minutes. `new-key` replaces a leaked key at once.
-- **In the browser,** "Lock" removes the key, recent questions and any policy text. It also happens after 15 idle minutes. Only the site's own scripts can run.
-- **On the network,** keys and policies are refused over plain HTTP, except on your own computer.
+- **In the browser,** signing out removes recent questions and any policy text from the page. Sign-ins on shared computers end after 15 idle minutes. Only the site's own scripts can run.
+- **On the network,** passwords, keys and policies are refused over plain HTTP, except on your own computer.
 - **Checking a policy without saving it** needs no key and stores nothing.
 
-What this does not cover: someone who controls the running server, or has both the database and the secret, can read everything. Review dates, the number of policies and their approximate size stay visible in the database. A company shares one key, so there are no personal logins or record of who did what. No outside expert has reviewed it.
+What this does not cover: someone who controls the running server, or has both the database and the secret, can read everything. Review dates, the number of policies and their approximate size stay visible in the database. Invitation links are sent by the admin, because there is no email service, and email addresses are not verified. No outside expert has reviewed it.
 
 **Back up `data/encryption.key`, away from the database.** Without it, nobody can recover saved policies.
 
@@ -92,18 +112,25 @@ pip install -e ".[dev]"
 python -m strata.ecfr                         # download the rules, about 15 minutes
 python -m strata.ingest                       # load them, about 8 minutes the first time
 python -m strata serve                        # http://127.0.0.1:8020, API docs at /docs
-python -m strata create-company "My Company"  # optional: a key for saving policies
 ```
 
-Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real.
+Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real. To save policies, create a company account on the page.
 
 ```powershell
-pytest                                        # 111 tests, about 20 s
+pytest                                        # 144 tests, about 25 s
 python -m strata.evaluate                     # the results table, about a minute
 python -m strata.typed_questions              # spelling and unmatched questions, about a minute
 ```
 
-Manage companies with `python -m strata list-companies`, `new-key "My Company"` and `delete-company "My Company"`.
+Commands for whoever runs the server, each starting with `python -m strata`:
+
+| Command | Does |
+|---|---|
+| `list-companies` | Shows the companies |
+| `admin-link "My Company" you@example.com` | A link to join as admin, or to replace a lost password |
+| `create-company "My Company"` | Makes a company and prints an access key, for programs that use the API |
+| `new-key "My Company"` | Replaces that key. The old one stops at once |
+| `delete-company "My Company"` | Deletes it with everything it saved |
 
 On a server, set `STRATA_ENCRYPTION_KEY` (32 random bytes in base64) from a secret store, and put it behind HTTPS. Set `FORWARDED_ALLOW_IPS` to the proxy's address, so the app can tell visitors apart and see that the connection is safe.
 
@@ -129,6 +156,7 @@ Everything can also run in Docker: `docker compose run --rm load`, then `docker 
 | `strata/search.py` | Dated search |
 | `strata/ask.py`, `spelling.py` | Typed questions: spelling, names, rule numbers, no match |
 | `strata/history.py`, `policies.py` | Comparing versions, checking policies |
+| `strata/accounts.py`, `people_api.py`, `accounts.sql` | People, sign-in, tokens, roles, invitations, activity log |
 | `strata/vault.py`, `private.py`, `guard.py` | Encryption, searching encrypted policies, limits and safe headers |
 | `strata/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
 | `strata/api.py`, `static/` | Web app |

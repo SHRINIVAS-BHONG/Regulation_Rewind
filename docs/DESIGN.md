@@ -94,6 +94,19 @@ A test saves a policy, reads every row of every table, and looks for the policy'
 
 **Remaining gaps.** While saving, PostgreSQL briefly handles the text in memory to split it into words, and could write it to a temporary file. Review dates and sizes stay readable. The limit on wrong keys is counted per running copy of the app.
 
+## How does sign-in work?
+
+- **Two tokens, because one has to choose between safe and convenient.** The access token goes with every request, so it lives ten minutes and only in the page's memory. The refresh token lasts longer, so it is in a cookie that scripts cannot read and that is sent only to the sign-in addresses.
+- **A refresh token works once.** If a used one comes back, either the thief or the owner has an old copy. Nobody can tell which, so the sign-in ends for both. Two tabs can send the same token at the same moment, so the one before is accepted for ten seconds. In that window a thief could get one ten-minute access token.
+- **The person is still looked up on every request.** A signed token alone would let a removed employee read policies for up to ten minutes. This costs one small query and gives up the usual speed advantage of such tokens.
+- **Before sign-in the app cannot see any person.** It asks the database which company one exact email, session or link belongs to, and only then sees that company's rows.
+- **A wrong email and a wrong password look the same,** and take about as long. Sign-up does reveal that an email is taken. Hiding that needs a confirmation email.
+- **The limit on wrong passwords is also per account,** which stops a guesser with many addresses, but lets someone block another person's new sign-ins for ten minutes.
+
+## Why say so much about AI training?
+
+People expect any site with AI in it to learn from what they upload. Here the claim is easy to test, so it is tested: saving a policy changes neither the model nor anything the search engine learned. A Python audit hook then refuses connections to other computers. It does not cover code outside Python, so a firewall rule is still the stronger protection.
+
 ## What would a real deployment need?
 
-Single sign-on and roles in place of one key per company, a record of who opened what, a managed store for the secret with regular replacement, a nightly update from the eCFR, email alerts when a cited rule changes, backups, an outside security review, and a compliance officer to say whether the reports are useful.
+Single sign-on with the company's own system, an email service for invitations and verified addresses, a managed store for the secret with regular replacement, a nightly update from the eCFR, email alerts when a cited rule changes, backups, an outside security review, and a compliance officer to say whether the reports are useful.

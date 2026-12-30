@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your company in StrataSearch</title>
+<meta name="description" content="People, activity and your account.">
+<link rel="icon" href="/static/icon.svg">
+<link rel="preload" href="/static/font/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/pages.css">
+<script src="/static/theme.js"></script>
+<script type="module" src="/static/company.js"></script>
+</head>
+<body class="narrow wide">
+<div id="sky" aria-hidden="true"><i id="stars"></i><i id="sun"></i></div>
+<svg id="layers" viewBox="0 0 2400 300" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 90C200 20 400 20 600 90S1000 160 1200 90S1600 20 1800 90S2200 160 2400 90V300H0z"/>
+  <path d="M0 150C150 100 450 100 600 150S1050 200 1200 150S1650 100 1800 150S2250 200 2400 150V300H0z"/>
+  <path d="M0 215C250 165 350 165 600 215S950 265 1200 215S1550 165 1800 215S2150 265 2400 215V300H0z"/>
+</svg>
+<header>
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="30" height="30">StrataSearch</a>
+  <div class="links"><a href="/app">Search rules</a><a href="/app#check">Policies</a></div>
+  <button id="theme" type="button" class="quiet round"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <mask id="bite"><rect width="24" height="24" fill="#fff"/><circle class="bite" cx="17" cy="8" r="8" fill="#000"/></mask>
+    <circle class="disc" cx="12" cy="12" r="9" fill="currentColor" mask="url(#bite)"/>
+    <g class="rays" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1v2M12 21v2M1 12h2M21 12h2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></g></svg></button>
+  <button id="sign-out" type="button">Sign out</button>
+</header>
+<main>
+  <div class="hero"><h1 id="company-name">Your company</h1><p id="hello"></p></div>
+
+  <section id="people" class="panel" hidden>
+    <h2>People</h2>
+    <ul id="team" class="rows"></ul>
+    <h3>Invite someone</h3>
+    <form id="invite" class="line">
+      <label>Work email <input id="invite-email" type="email" maxlength="254" autocomplete="off" required></label>
+      <label>Role <select id="invite-role"><option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label>
+      <button class="primary">Make invitation link</button>
+    </form>
+    <p class="soft">Viewers read policies, editors also save and delete them, and admins manage people and data.</p>
+    <div id="link" hidden><p id="link-text"></p><div class="with"><input id="link-address" readonly aria-label="Link"><button id="link-copy" type="button">Copy link</button></div></div>
+    <ul id="waiting" class="rows"></ul>
+  </section>
+
+  <section class="panel">
+    <h2>Your sign-in</h2>
+    <h3>Two-step sign-in</h3>
+    <p id="two-step-state" class="soft"></p>
+    <button id="two-step" type="button"></button>
+    <div id="set-up" hidden>
+      <p>In an authenticator app, choose to enter a setup key, and type this one. Then enter the code it shows.</p>
+      <p><code id="setup-key"></code></p>
+      <form id="confirm-code" class="line"><label>Code <input id="new-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label><button class="primary">Turn on</button></form>
+    </div>
+    <h3>Change password</h3>
+    <form id="change" class="line">
+      <label>Current password <input id="old" type="password" autocomplete="current-password" maxlength="200" required></label>
+      <label>New password <input id="new" type="password" autocomplete="new-password" maxlength="200" required></label>
+      <button>Change password</button>
+    </form>
+    <h3>Signed-in devices</h3>
+    <ul id="devices" class="rows"></ul>
+    <button id="others" type="button">Sign out all other devices</button>
+  </section>
+
+  <section id="log" class="panel" hidden>
+    <h2>Activity</h2>
+    <p class="soft">Who opened, saved or changed what. Nobody can edit this list in the app, admins included.</p>
+    <ol id="activity" class="rows"></ol>
+    <button id="more" type="button" hidden>Show older</button>
+  </section>
+
+  <section id="data" class="panel" hidden>
+    <h2>Company data</h2>
+    <p class="soft">Never used to train AI, and never sent to another service.</p>
+    <div class="buttons"><button id="export" type="button">Download everything</button><button id="delete" type="button" class="danger">Delete company</button></div>
+  </section>
+</main>
+<dialog id="ask" aria-labelledby="ask-title">
+  <form id="ask-form">
+    <h2 id="ask-title"></h2><p id="ask-text" class="soft"></p>
+    <label>Your password <input id="ask-password" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <p id="ask-problem" class="problem" role="alert"></p>
+    <div class="buttons"><button id="ask-go" class="primary"></button><button id="ask-cancel" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

@@ -1,24 +1,14 @@
 import { datePicker, el, iso, ms, nice, today, MONTHS } from "/static/datepicker.js";
-import { start as startEffects } from "/static/effects.js";
-import { calm, confetti, countUp, lens, spreadFrom, toast, wait } from "/static/motion.js";
+import { page as startPage } from "/static/chrome.js";
+import { calm, confetti, countUp, lens, toast, wait } from "/static/motion.js";
+import { api, whoAmI } from "/static/session.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86400000, FIRST = "2017-01-01", START = ms(FIRST), WHOLE = ms(today) - START;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const dayBefore = (day) => iso(ms(day) - DAY);
 
-async function api(path, options) {
-  const reply = await fetch(path, options);
-  if (reply.status === 204) return null;
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) {
-    const detail = Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join("; ") : body.detail;
-    throw new Error(detail || `Something went wrong (${reply.status}). Please try again.`);
-  }
-  return body;
-}
-const key = () => $("key").value.trim();
-const auth = () => (key() ? { headers: { Authorization: `Bearer ${key()}` } } : {});
+let me = null; // who is signed in
 const button = (text, onclick, className = "") => el("button", { type: "button", textContent: text, onclick, className });
 
 const AREAS = { "Lending and credit": "lending", "Payments and accounts": "payments",
@@ -145,7 +135,7 @@ function remember() {
   if (rule) place.set("rule", rule);
   if ($("question").value.trim()) place.set("q", $("question").value.trim());
   if (day !== today) place.set("on", day);
-  history.replaceState(null, "", place.size ? `?${place}` : "/");
+  history.replaceState(null, "", place.size ? `?${place}` : location.pathname);
 }
 
 let shownBefore = new Map(); // section -> its text in the last results
@@ -170,7 +160,7 @@ async function runSearch({ exact = false, everywhere = false } = {}) {
   if (everywhere) query.set("everywhere", "true");
   for (const k of topic.keys) query.append("regulation", k);
   try {
-    const found = await api(`/api/search?${query}`, auth());
+    const found = await api(`/api/search?${query}`);
     if (mine !== latest) return;
     $("reader").hidden = true;
     showAnswer(found, question);
@@ -280,7 +270,7 @@ $("question").oninput = () => {
   const typed = $("question").value.trim();
   if (typed.length < 3 || typed.length > 60) return hideSuggestions();
   timer = setTimeout(async () => {
-    const found = await api(`/api/suggest?q=${encodeURIComponent(typed)}`, auth()).catch(() => []);
+    const found = await api(`/api/suggest?q=${encodeURIComponent(typed)}`).catch(() => []);
     if ($("question").value.trim() !== typed || document.activeElement !== $("question")) return;
     choice = -1;
     $("suggestions").replaceChildren(...found.map((s, i) => {
@@ -326,7 +316,7 @@ async function openRule(name, options) {
 }
 async function read(id, { highlight = "", before = "", on = day } = {}) {
   try {
-    const section = await api(`/api/sections/${id}?on=${on}`, auth());
+    const section = await api(`/api/sections/${id}?on=${on}`);
     const { versions } = section, last = versions[versions.length - 1];
     const at = (d) => versions.find((v) => v.start <= d && (!v.end || d < v.end));
     reading = { id, highlight, versions, shown: (at(on) || last).start, section };
@@ -382,7 +372,7 @@ async function showText() {
   drawVersions();
   try {
     if (!before || before === shown) {
-      const { text } = await api(`/api/sections/${id}?on=${shown}`, auth());
+      const { text } = await api(`/api/sections/${id}?on=${shown}`);
       const wanted = new Set(highlight.split("\n"));
       $("reader-text").replaceChildren(...text.split(/\n+/).map((line) =>
         el("p", { textContent: line, className: highlight && wanted.has(line) ? "hit" : "" })));
@@ -391,7 +381,7 @@ async function showText() {
       return;
     }
     const [a, b] = [before, shown].sort();
-    const { paragraphs } = await api(`/api/sections/${id}/compare?before=${a}&after=${b}`, auth());
+    const { paragraphs } = await api(`/api/sections/${id}/compare?before=${a}&after=${b}`);
     const nodes = [];
     let skipped = 0;
     const flush = () => {
@@ -608,15 +598,6 @@ for (const view of ["search", "policies"]) {
     show(other); $(`tab-${other}`).focus();
   };
 }
-const dark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-const nameTheme = () => { document.documentElement.classList.toggle("night", dark()); $("theme").setAttribute("aria-label", `Use ${dark() ? "light" : "dark"} colours`); };
-$("theme").onclick = () => spreadFrom($("theme"), () => {
-  const next = dark() ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem("theme", next);
-  nameTheme();
-});
-nameTheme();
 
 /* ---- keyboard ---- */
 $("help").onclick = () => $("shortcuts").showModal();
@@ -700,9 +681,9 @@ function policy(report, saved = false) {
     })) : "",
     el("ul", {}, ...items));
   if (!saved && total) card.append(button("Print or save as PDF", () => print()));
-  if (saved) card.append(button("Delete policy", async () => {
+  if (saved && me.role !== "viewer") card.append(button("Delete policy", async () => {
     if (!confirm(`Delete “${report.title}” and all its versions?`)) return;
-    try { await api(`/api/policies/${report.id}`, { method: "DELETE", ...auth() }); await loadPolicies(); }
+    try { await api(`/api/policies/${report.id}`, { method: "DELETE" }); await loadPolicies(); }
     catch (error) { $("save-status").textContent = error.message; }
   }));
   return card;
@@ -741,23 +722,8 @@ $("sample").onclick = async () => {
   checkFile($("sample"));
 };
 
-$("key").value = sessionStorage.getItem("key") || "";
-$("key").onchange = () => sessionStorage.setItem("key", key());
-// A fresh page also clears any policy text still on this one.
-$("forget").onclick = () => {
-  sessionStorage.removeItem("key");
-  localStorage.removeItem("recent"); // questions can say a lot about a company
-  $("key").value = "";
-  location.replace("/"); // the address can hold the last question
-};
-// Left alone for 15 minutes, for example on a shared computer, the page locks itself.
-let idle;
-const active = () => { clearTimeout(idle); idle = setTimeout(() => { if (key()) $("forget").click(); }, 15 * 60000); };
-for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, active);
-active();
-
 async function loadPolicies() {
-  const all = await api("/api/policies", auth());
+  const all = await api("/api/policies");
   $("policies").replaceChildren(...all.map((p) => policy(p, true)));
   return all.length;
 }
@@ -766,16 +732,28 @@ $("load").onclick = () => working($("load"), "save-status", "Loading…", async 
 });
 $("save-form").onsubmit = (event) => {
   event.preventDefault();
-  const problem = missing() || (!key() && "Enter your access key.") || (!$("title").value.trim() && "Give the policy a name.");
+  const problem = missing() || (!$("title").value.trim() && "Give the policy a name.");
   if (problem) { $("save-status").textContent = problem; return; }
   working($("save"), "save-status", "Saving…", async () => {
-    await api("/api/policies", { method: "POST", body: form({ title: $("title").value }), ...auth() });
+    await api("/api/policies", { method: "POST", body: form({ title: $("title").value }) });
     await loadPolicies();
   });
 };
 
 /* ---- start ---- */
-startEffects();
+startPage();
+const enter = () => whoAmI().then((found) => {
+  me = found;
+  if (!me) return;
+  $("member").textContent = me.company;
+  $("member").href = "/company";
+  $("signed-out").hidden = true;
+  $("save-form").hidden = false;
+  $("save").hidden = me.role === "viewer";
+  $("title").parentElement.hidden = me.role === "viewer";
+});
+if (location.hash === "#check" || location.hash === "#policies") show("policies");
+if (location.hash === "#policies") { $("company").open = true; enter().then(() => me && $("load").click()); } else enter();
 const place = new URLSearchParams(location.search);
 const wanted = place.get("on") || "";
 setDay(/^\d{4}-\d\d-\d\d$/.test(wanted) && wanted >= FIRST && wanted <= today ? wanted : today);

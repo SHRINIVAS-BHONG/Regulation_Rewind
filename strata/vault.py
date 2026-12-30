@@ -55,13 +55,13 @@ def _secret() -> bytes:
     return secret
 
 
-def _derive(purpose: str) -> bytes:
+def derive(purpose: str) -> bytes:
     return hmac.digest(_secret(), purpose.encode(), hashlib.sha256)
 
 
 def seal(org: str, place: str, data: bytes) -> bytes:
     nonce = secrets.token_bytes(12)
-    box = AESGCM(_derive(f"encrypt:{org}"))
+    box = AESGCM(derive(f"encrypt:{org}"))
     return VERSION + nonce + box.encrypt(nonce, data, f"{org}/{place}".encode())
 
 
@@ -69,7 +69,7 @@ def unseal(org: str, place: str, sealed: bytes) -> bytes:
     if sealed[:1] != VERSION:
         raise KeyProblem("unknown encryption format")
     try:
-        box = AESGCM(_derive(f"encrypt:{org}"))
+        box = AESGCM(derive(f"encrypt:{org}"))
         return box.decrypt(sealed[1:13], sealed[13:], f"{org}/{place}".encode())
     except InvalidTag as error:
         raise KeyProblem("wrong encryption key, or the stored data was changed") from error
@@ -77,7 +77,7 @@ def unseal(org: str, place: str, sealed: bytes) -> bytes:
 
 def tag(org: str, text: str) -> str:
     """A stand-in for a title: equal titles give equal tags, and a tag reveals nothing."""
-    return hmac.digest(_derive(f"tag:{org}"), text.encode(), hashlib.sha256).hex()
+    return hmac.digest(derive(f"tag:{org}"), text.encode(), hashlib.sha256).hex()
 
 
 def verify(conn: psycopg.Connection) -> None:

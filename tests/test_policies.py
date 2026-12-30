@@ -103,6 +103,7 @@ def test_companies_cannot_see_or_change_each_other(client, company):
 def test_the_database_hides_rows_even_if_our_code_forgets_to(client, company, database):
     upload(client, company(), "Our secret walrus plan follows 12 CFR 1099.9 rules.")
     with database.session("somebody-else") as conn:
+        assert conn.execute("SELECT * FROM organisations").fetchall() == []
         for table in ("sections", "versions", "private_passages"):
             count = f"SELECT count(*) AS n FROM {table} WHERE org_id IS NOT NULL"
             assert conn.execute(count).fetchone()["n"] == 0
@@ -113,8 +114,9 @@ def test_the_database_hides_rows_even_if_our_code_forgets_to(client, company, da
 @pytest.mark.parametrize(
     "sql",
     ["INSERT INTO sections (kind, regulation, number, heading) VALUES ('rule', '12-1099', '1', '')",
-     "INSERT INTO organisations VALUES ('x', 'x')", "DELETE FROM api_keys", "DROP TABLE passages",
-     "SELECT * FROM organisations", "SELECT * FROM api_keys", "UPDATE passages SET text = 'x'",
+     "INSERT INTO organisations VALUES ('y', 'y')", "DELETE FROM api_keys", "DROP TABLE passages",
+     "UPDATE organisations SET sealed = 'x'", "SELECT * FROM api_keys",
+     "UPDATE passages SET text = 'x'",
      "UPDATE settings SET value = 'x'"],
 )  # fmt: skip
 def test_the_web_app_cannot_change_regulations_or_keys(database, sql):

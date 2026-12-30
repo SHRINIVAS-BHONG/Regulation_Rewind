@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StrataSearch: find the policies your rules have outgrown</title>
+<meta name="description" content="Finds company policies that quote outdated US regulations. Your documents never train AI.">
+<link rel="icon" href="/static/icon.svg">
+<link rel="preload" href="/static/font/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/pages.css">
+<script src="/static/theme.js"></script>
+<script type="module" src="/static/landing.js"></script>
+</head>
+<body class="landing">
+<div id="sky" aria-hidden="true"><i id="stars"></i><i id="sun"></i></div>
+<svg id="layers" viewBox="0 0 2400 300" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 90C200 20 400 20 600 90S1000 160 1200 90S1600 20 1800 90S2200 160 2400 90V300H0z"/>
+  <path d="M0 150C150 100 450 100 600 150S1050 200 1200 150S1650 100 1800 150S2250 200 2400 150V300H0z"/>
+  <path d="M0 215C250 165 350 165 600 215S950 265 1200 215S1550 165 1800 215S2150 265 2400 215V300H0z"/>
+</svg>
+<header>
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="30" height="30">StrataSearch</a>
+  <div class="links"><a href="#privacy">Your documents</a><a href="#roles">For teams</a><a href="/app">Search rules</a></div>
+  <button id="theme" type="button" class="quiet round"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <mask id="bite"><rect width="24" height="24" fill="#fff"/><circle class="bite" cx="17" cy="8" r="8" fill="#000"/></mask>
+    <circle class="disc" cx="12" cy="12" r="9" fill="currentColor" mask="url(#bite)"/>
+    <g class="rays" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1v2M12 21v2M1 12h2M21 12h2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></g></svg></button>
+  <a id="enter" class="button" href="/sign-in">Sign in</a>
+</header>
+
+<main>
+  <section class="opening">
+    <div class="pitch">
+      <h1>Rules move on. Policies don’t.</h1>
+      <p>StrataSearch checks every regulation your policy quotes, and shows which ones have changed since you last reviewed it.</p>
+      <div class="buttons"><a class="button primary" href="/app#check">Check a policy</a><a class="button" href="/sign-up">Create a company account</a></div>
+      <p class="promise">Your documents never train AI. <a href="#privacy">See what happens to them</a></p>
+    </div>
+    <figure id="demo">
+      <div class="sheet">
+        <p class="sheet-title"><strong>Mortgage servicing policy</strong><span>Reviewed 15 Jan 2018</span></p>
+        <ul id="lines"></ul>
+      </div>
+      <div class="scrub">
+        <label for="moment"><output id="moment-day"></output><span id="moment-count" role="status"></span></label>
+        <input id="moment" type="range" min="0" step="1">
+      </div>
+      <figcaption>Drag through the years. The policy is made up. The rules and their dates are real.</figcaption>
+    </figure>
+  </section>
+
+  <section class="steps">
+    <h2>From file to findings</h2>
+    <ol>
+      <li><h3>Drop in a policy</h3><p>PDF, Word or text. Say when it was last reviewed. No account is needed to try it.</p></li>
+      <li><h3>Every quoted rule is compared</h3><p>What it said on your review date, against what it says today, down to the paragraph.</p></li>
+      <li><h3>See what changed, and why</h3><p>Old and new wording side by side, with the official notices behind the change.</p></li>
+    </ol>
+  </section>
+
+  <section id="privacy">
+    <h2>Your documents never train AI</h2>
+    <p class="lead">Policies hold things you would not tell a competitor. So this is built in, not only promised.</p>
+    <dl>
+      <div><dt>No training</dt><dd>An AI model helps to find matching text. It is only read, never changed: StrataSearch has no training step. Even the spelling list and word index learn from public rules only.</dd></div>
+      <div><dt>No AI company involved</dt><dd>The model runs inside StrataSearch. The program blocks its own connections to other computers, so your text is not sent to a chatbot or an outside AI service.</dd></div>
+      <div><dt>Not kept unless you save</dt><dd>A quick check reads the file, answers, and stores nothing.</dd></div>
+      <div><dt>Sealed when you do</dt><dd>Saved text, titles, search index and names are encrypted, with a separate key for each company. Other companies cannot see them.</dd></div>
+      <div><dt>Yours to take or delete</dt><dd>An admin can download everything, or delete the company and all it stored.</dd></div>
+    </dl>
+    <p class="soft">Whoever runs the server holds the encryption key and could technically read saved policies, as with most online services. Run StrataSearch yourself if that matters to you.</p>
+  </section>
+
+  <section id="roles">
+    <h2>Give each person only what they need</h2>
+    <div class="table"><table>
+      <thead><tr><th scope="col">Can</th><th scope="col">Viewer</th><th scope="col">Editor</th><th scope="col">Admin</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Search and read company policies</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Save and delete policies</th><td>No</td><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Invite people, change roles, read the activity log</th><td>No</td><td>No</td><td>Yes</td></tr>
+        <tr><th scope="row">Download or delete all company data</th><td>No</td><td>No</td><td>Yes</td></tr>
+      </tbody>
+    </table></div>
+    <p class="soft">Everyone gets their own password, two-step sign-in if they want it, and a list of the devices they are signed in on. Removing someone takes effect at once.</p>
+  </section>
+
+  <section class="closing">
+    <h2>Find out what your oldest policy still says</h2>
+    <div class="buttons"><a class="button primary" href="/app#check">Check a policy</a><a class="button" href="/sign-up">Create a company account</a></div>
+  </section>
+</main>
+<footer>Text from the official <a href="https://www.ecfr.gov">eCFR</a> and <a href="https://www.federalregister.gov">Federal Register</a>. Not legal advice.</footer>
+<div id="toast" role="status"></div>
+</body>
+</html>

@@ -29,6 +29,10 @@ def owner(address: str | None = None) -> Iterator[psycopg.Connection]:
         if conn.execute("SELECT to_regclass('passages') AS t").fetchone()["t"] is None:
             conn.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
             conn.commit()
+        if conn.execute("SELECT to_regclass('people') AS t").fetchone()["t"] is None:
+            # Added later, so a database made before accounts existed gets them here.
+            conn.execute(Path(__file__).with_name("accounts.sql").read_text(encoding="utf-8"))
+            conn.commit()
         register_vector(conn)
         yield conn
 

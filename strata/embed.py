@@ -2,6 +2,9 @@
 
 There is no fallback. If a model cannot be loaded the program stops, because search with
 the wrong vectors looks healthy and returns nonsense.
+
+The model is only read, never trained: there is no code here that could change it. It runs
+in this program, so no text leaves the computer.
 """
 
 from __future__ import annotations
@@ -21,8 +24,10 @@ PREFIX = (
 
 @lru_cache(maxsize=1)
 def _model():
+    import onnxruntime
     from fastembed import TextEmbedding
 
+    onnxruntime.disable_telemetry_events()  # on by default on Windows
     return TextEmbedding(MODEL, cache_dir=CACHE)
 
 

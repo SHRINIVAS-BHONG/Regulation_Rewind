@@ -2,54 +2,28 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
-from . import embed, guard, history, policies, private, vault
+from . import accounts, embed, guard, history, people_api, policies, private, vault
 from .ask import ask, suggest
 from .db import Database
 from .ingest import check_model
+from .people_api import Editor, Viewer, Visitor
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).with_name("static")
 SAMPLE = STATIC / "sample-policy.md"
 Kind = Literal["rule", "commentary", "appendix", "policy"]
-
-
-def organisation(request: Request, authorization: Annotated[str, Header()] = "") -> str | None:
-    """The company behind the access key. None without a key; a wrong key is an error."""
-    if not authorization:
-        return None
-    guard.require_safe_connection(request)
-    who, wrong_keys = guard.visitor(request), request.app.state.wrong_keys
-    if wrong_keys.reached(who):
-        raise HTTPException(429, "too many wrong access keys. Try again in a few minutes")
-    key = authorization.removeprefix("Bearer ").strip()
-    with request.app.state.db.session() as conn:
-        row = conn.execute(
-            "SELECT company_for_key(%s) AS org_id",
-            (hashlib.sha256(key.encode()).digest(),),
-        ).fetchone()
-    if row["org_id"] is None:
-        wrong_keys.add(who)
-        raise HTTPException(401, "invalid access key")
-    return row["org_id"]
-
-
-def member(org: Annotated[str | None, Depends(organisation)]) -> str:
-    if org is None:
-        raise HTTPException(401, "an access key is needed for company policies")
-    return org
 
 
 def read_upload(request: Request, file: UploadFile, reviewed: date) -> list[str]:
@@ -61,10 +35,6 @@ def read_upload(request: Request, file: UploadFile, reviewed: date) -> list[str]
     if reviewed > date.today():
         raise HTTPException(422, "the review date is in the future")
     return policies.read_file(file.filename or "", file.file.read(policies.MAX_BYTES + 1))
-
-
-Org = Annotated[str | None, Depends(organisation)]
-Member = Annotated[str, Depends(member)]
 
 
 def create_app(address: str | None = None) -> FastAPI:
@@ -86,10 +56,17 @@ def create_app(address: str | None = None) -> FastAPI:
     app = FastAPI(title="StrataSearch", version="1.0.0", lifespan=lifespan)
     app.state.wrong_keys = guard.Limit(10, 300)
     app.state.uploads = guard.Limit(30, 60)
+    app.state.sign_ins = guard.Limit(10, 600)
+    app.state.sign_ups = guard.Limit(5, 3600)
+    app.include_router(people_api.router)
+
+    @app.exception_handler(accounts.Refused)
+    async def refused(_: Request, error: accounts.Refused):
+        return JSONResponse({"detail": str(error)} | error.extra, error.status)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
-        reply = await call_next(request)
+        reply = guard.too_large(request) or await call_next(request)
         for name, value in guard.HEADERS.items():
             # The API's own documentation page loads its viewer from another site.
             if not (request.url.path == "/docs" and name == "Content-Security-Policy"):
@@ -106,12 +83,12 @@ def create_app(address: str | None = None) -> FastAPI:
         log.error("database unavailable: %s", error)
         return JSONResponse({"detail": "temporarily unavailable"}, 503)
 
-    def session(org: str | None = None):
-        return app.state.db.session(org)
+    def session(actor: accounts.Actor | None = None):
+        return app.state.db.session(actor and actor.org)
 
     @app.get("/api/search")
     def run_search(
-        org: Org,
+        actor: Visitor,
         q: Annotated[str, Query(min_length=2, max_length=1000)],
         on: date | None = None,
         limit: Annotated[int, Query(ge=1, le=20)] = 8,
@@ -122,7 +99,7 @@ def create_app(address: str | None = None) -> FastAPI:
     ):
         """`exact` keeps the spelling as typed. `everywhere` searches beyond a named regulation."""
         day, question = on or date.today(), q.replace("\x00", " ")
-        with session(org) as conn:
+        with session(actor) as conn:
             return {"on": day} | ask(
                 conn,
                 question,
@@ -135,9 +112,9 @@ def create_app(address: str | None = None) -> FastAPI:
             )
 
     @app.get("/api/suggest")
-    def suggestions(org: Org, q: Annotated[str, Query(min_length=2, max_length=100)]):
+    def suggestions(actor: Visitor, q: Annotated[str, Query(min_length=2, max_length=100)]):
         """Names that look like what is being typed, even if misspelled."""
-        with session(org) as conn:
+        with session(actor) as conn:
             return suggest(conn, q.replace("\x00", " "))
 
     @app.get("/api/regulations")
@@ -181,9 +158,9 @@ def create_app(address: str | None = None) -> FastAPI:
             return {**row, "changed": history.versions(conn, row["id"])[-1]["start"]}
 
     @app.get("/api/sections/{section_id}")
-    def section(section_id: int, org: Org, on: date | None = None):
+    def section(section_id: int, actor: Visitor, on: date | None = None):
         day = on or date.today()
-        with session(org) as conn:
+        with session(actor) as conn:
             row = conn.execute(
                 """SELECT s.id, s.kind, s.number, s.heading, s.regulation AS key,
                           r.name AS regulation, r.area
@@ -195,6 +172,7 @@ def create_app(address: str | None = None) -> FastAPI:
                 raise HTTPException(404, "no such section")
             if row["kind"] == "policy":
                 row["number"] = row["heading"] = private.titles(conn)[section_id]
+                accounts.record(conn, actor.org, actor.name, "opened a policy", row["heading"])
             return {
                 **row,
                 "on": day,
@@ -203,8 +181,8 @@ def create_app(address: str | None = None) -> FastAPI:
             }
 
     @app.get("/api/sections/{section_id}/compare")
-    def compare(section_id: int, org: Org, before: date, after: date):
-        with session(org) as conn:
+    def compare(section_id: int, actor: Visitor, before: date, after: date):
+        with session(actor) as conn:
             old = history.text_on(conn, section_id, before)
             new = history.text_on(conn, section_id, after)
         if old is None and new is None:
@@ -233,31 +211,32 @@ def create_app(address: str | None = None) -> FastAPI:
     @app.post("/api/policies", status_code=201)
     def add_policy(
         request: Request,
-        org: Member,
+        actor: Editor,
         file: UploadFile,
         title: Annotated[str, Form(min_length=1, max_length=200)],
         reviewed: Annotated[date, Form()],
     ):
         text = read_upload(request, file, reviewed)
-        with session(org) as conn:
-            policy_id = policies.save(conn, org, title.strip(), reviewed, text)
+        with session(actor) as conn:
+            policy_id = policies.save(conn, actor.org, title.strip(), reviewed, text)
+            accounts.record(conn, actor.org, actor.name, "saved a policy", title.strip())
             return policies.check(conn, policy_id, date.today())
 
     @app.get("/api/policies")
-    def list_policies(org: Member):
-        with session(org) as conn:
+    def list_policies(actor: Viewer):
+        with session(actor) as conn:
             found = conn.execute("SELECT id FROM sections WHERE kind = 'policy' ORDER BY id")
             reports = [policies.check(conn, r["id"], date.today()) for r in found.fetchall()]
         return sorted(reports, key=lambda report: report["title"].lower())
 
     @app.delete("/api/policies/{policy_id}", status_code=204)
-    def delete_policy(policy_id: int, org: Member):
-        with session(org) as conn:
-            done = conn.execute(
-                "DELETE FROM sections WHERE id = %s AND kind = 'policy'", (policy_id,)
-            )
-            if not done.rowcount:
+    def delete_policy(policy_id: int, actor: Editor):
+        with session(actor) as conn:
+            title = private.titles(conn).get(policy_id)
+            if title is None:
                 raise HTTPException(404, "no such policy")
+            conn.execute("DELETE FROM sections WHERE id = %s AND kind = 'policy'", (policy_id,))
+            accounts.record(conn, actor.org, actor.name, "deleted a policy", title)
 
     @app.exception_handler(policies.BadFile)
     async def bad_file(_: Request, error: Exception):
@@ -286,8 +265,24 @@ def create_app(address: str | None = None) -> FastAPI:
         }
 
     @app.get("/", include_in_schema=False)
+    def landing(request: Request):
+        if request.query_params:  # links shared before there was a landing page
+            return RedirectResponse(f"/app?{request.url.query}")
+        return FileResponse(STATIC / "landing.html")
+
+    @app.get("/app", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/sign-in", include_in_schema=False)
+    @app.get("/sign-up", include_in_schema=False)
+    @app.get("/join", include_in_schema=False)
+    def account_page():
+        return FileResponse(STATIC / "account.html")
+
+    @app.get("/company", include_in_schema=False)
+    def company_page():
+        return FileResponse(STATIC / "company.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

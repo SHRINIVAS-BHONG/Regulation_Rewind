@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections import deque
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 HEADERS = {
@@ -44,6 +46,36 @@ class Limit:
     def add(self, who: str) -> None:
         with self.lock:
             self.events.setdefault(who, deque()).append(time.monotonic())
+
+
+def too_large(request: Request) -> JSONResponse | None:
+    """Refuse by the announced size, before reading anything."""
+    if request.method not in ("POST", "PUT", "PATCH"):
+        return None
+    size = request.headers.get("content-length", "")
+    if not size.isdigit():
+        chunked = "transfer-encoding" in request.headers
+        return JSONResponse({"detail": "say how large the request is"}, 411) if chunked else None
+    if int(size) > 6 * 1024 * 1024:
+        return JSONResponse({"detail": "the file is larger than 5 MB"}, 413)
+    return None
+
+
+def block_outgoing() -> None:
+    """From now on this program cannot open a connection to another computer.
+
+    Company documents go to an AI model that runs here. This makes "they are not sent
+    anywhere" something the program enforces, not only something it says. The database is
+    reached through its own library, which this does not affect. It cannot be undone.
+    """
+
+    def check(event: str, args: tuple) -> None:
+        if event in ("socket.connect", "socket.sendto"):
+            address = args[1]
+            if isinstance(address, tuple) and address[0] not in LOCAL:
+                raise PermissionError(f"outgoing connection to {address[0]} blocked")
+
+    sys.addaudithook(check)
 
 
 def visitor(request: Request) -> str:

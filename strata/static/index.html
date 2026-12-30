@@ -23,6 +23,7 @@
     <button role="tab" id="tab-search" aria-controls="view-search" aria-selected="true">Search rules</button>
     <button role="tab" id="tab-policies" aria-controls="view-policies" aria-selected="false" tabindex="-1">Check a policy</button>
   </nav>
+  <a id="member" class="button" href="/sign-in">Sign in</a>
   <button id="help" type="button" class="quiet round" aria-label="Shortcuts and effects" title="Shortcuts and effects">?</button>
   <button id="theme" type="button" class="quiet round"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
     <mask id="bite"><rect width="24" height="24" fill="#fff"/><circle class="bite" cx="17" cy="8" r="8" fill="#000"/></mask>
@@ -111,7 +112,7 @@
     <form id="policy-form">
       <label id="drop" for="file">
         <strong id="file-name">Drop a policy here, or choose a file</strong>
-        <span class="soft">PDF, Word, text or Markdown, up to 5 MB. The file is checked and not kept.</span>
+        <span class="soft">PDF, Word, text or Markdown, up to 5 MB. Checked, not kept, and never used to train AI.</span>
         <input id="file" type="file" accept=".pdf,.docx,.txt,.md">
       </label>
       <div class="row">
@@ -127,13 +128,14 @@
     <div id="report"></div>
     <details id="company">
       <summary>Save policies for your company</summary>
-      <p class="soft">Saved policies are encrypted, and only your company's access key opens them here. You need an access key, made with <code>python -m strata create-company "My Company"</code>.</p>
-      <form id="save-form">
-        <label>Access key <input id="key" type="password" autocomplete="off"></label>
+      <div id="signed-out">
+        <p class="soft">Saved policies are encrypted, only people in your company can open them, and they never train AI.</p>
+        <div class="row"><a class="button primary" href="/sign-in?next=policies">Sign in</a><a class="button" href="/sign-up">Create a company account</a></div>
+      </div>
+      <form id="save-form" hidden>
         <label>Name for this policy <input id="title" maxlength="200" autocomplete="off"></label>
         <button id="save" type="submit">Save policy</button>
         <button id="load" type="button">Show saved policies</button>
-        <button id="forget" type="button">Lock</button>
       </form>
       <p id="save-status" role="status"></p>
       <div id="policies"></div>
