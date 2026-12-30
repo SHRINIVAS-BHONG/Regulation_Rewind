@@ -13,10 +13,12 @@ from datetime import date
 from pathlib import PurePath
 
 import psycopg
+from psycopg.types.multirange import Multirange
 
-from . import embed
+from . import embed, private, vault
 from .ask import citations
-from .ingest import context, index_terms, period, save_passages
+from .history import open_version
+from .ingest import context, period, term_weights
 from .parse import clean, extend, pack
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -79,17 +81,17 @@ def read_file(name: str, data: bytes) -> list[str]:
 def save(conn: psycopg.Connection, org: str, title: str, reviewed: date, text: list[str]) -> int:
     """Add a policy, or a newer version of one with the same title."""
     # Two uploads of one title take turns, instead of overwriting each other.
-    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"{org}/{title}",))
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (vault.tag(org, title),))
     row = conn.execute(
         "SELECT id FROM sections WHERE org_id = %s AND kind = 'policy' AND number = %s",
-        (org, title),
+        (org, vault.tag(org, title)),
     ).fetchone()
     body = "\n\n".join(text)
     if row is None:
         section = conn.execute(
-            """INSERT INTO sections (org_id, kind, number, heading)
+            """INSERT INTO sections (org_id, kind, number, sealed)
                VALUES (%s, 'policy', %s, %s) RETURNING id""",
-            (org, title, title),
+            (org, vault.tag(org, title), vault.seal(org, "title", title.encode())),
         ).fetchone()["id"]
     else:
         section = row["id"]
@@ -105,9 +107,10 @@ def save(conn: psycopg.Connection, org: str, title: str, reviewed: date, text: l
                WHERE section_id = %s AND upper_inf(in_force)""",
             (reviewed, section),
         )
+    sealed = vault.seal(org, f"version/{section}/{reviewed}", body.encode())
     conn.execute(
-        "INSERT INTO versions (section_id, org_id, in_force, text) VALUES (%s, %s, %s, %s)",
-        (section, org, period((reviewed, None)), body),
+        "INSERT INTO versions (section_id, org_id, in_force, sealed) VALUES (%s, %s, %s, %s)",
+        (section, org, period((reviewed, None)), sealed),
     )
     _index(conn, org, section, title)
     return section
@@ -115,25 +118,26 @@ def save(conn: psycopg.Connection, org: str, title: str, reviewed: date, text: l
 
 def _index(conn, org: str, section: int, title: str) -> None:
     """Rebuild the searchable passages from every version. Vectors already made are reused."""
-    known = {
-        r["text"]: r["embedding"]
-        for r in conn.execute(
-            "SELECT text, embedding FROM passages WHERE section_id = %s", (section,)
-        )
-    }
+    known = {p.text: p.vector for p in private.load(conn) if p.section_id == section}
     found: dict = {}
     for v in conn.execute(
-        "SELECT in_force, text FROM versions WHERE section_id = %s ORDER BY in_force", (section,)
+        "SELECT * FROM versions WHERE section_id = %s ORDER BY in_force", (section,)
     ):
-        paragraphs = v["text"].split("\n\n")
+        paragraphs = open_version(v).split("\n\n")
         for passage in dict.fromkeys(pack(paragraphs, [""] * len(paragraphs))):
             extend(found.setdefault(passage, []), (v["in_force"].lower, v["in_force"].upper))
     missing = [p.text for p in found if p.text not in known]
     vectors = embed.passages([context(title, t) for t in missing])
     known.update(zip(missing, vectors, strict=True))
-    conn.execute("DELETE FROM passages WHERE section_id = %s", (section,))
-    rows = [(p.paragraph, p.text, spans, known[p.text]) for p, spans in found.items()]
-    index_terms(conn, save_passages(conn, section, org, rows))
+    conn.execute("DELETE FROM private_passages WHERE section_id = %s", (section,))
+    weights = term_weights(conn, [f"{title} {p.text}" for p in found])
+    for (p, spans), words in zip(found.items(), weights, strict=True):
+        conn.execute(
+            """INSERT INTO private_passages (section_id, org_id, in_force, sealed)
+               VALUES (%s, %s, %s, %s)""",
+            (section, org, Multirange([period(s) for s in spans]),
+             private.pack(org, section, p.text, known[p.text], words)),
+        )  # fmt: skip
 
 
 def _wording(
@@ -155,15 +159,15 @@ def _wording(
 def check(conn: psycopg.Connection, policy_id: int, today: date) -> dict | None:
     """Check a saved policy against today's rules."""
     policy = conn.execute(
-        """SELECT s.id, s.number AS title, lower(v.in_force) AS reviewed, v.text
-           FROM sections s JOIN versions v ON v.section_id = s.id
+        """SELECT s.sealed AS title, v.* FROM sections s JOIN versions v ON v.section_id = s.id
            WHERE s.id = %s AND s.kind = 'policy' AND upper_inf(v.in_force)""",
         (policy_id,),
     ).fetchone()
     if policy is None:
         return None
-    text = policy.pop("text").split("\n\n")
-    return policy | check_text(conn, text, policy["reviewed"], today)
+    title = vault.unseal(policy["org_id"], "title", policy["title"]).decode()
+    text, reviewed = open_version(policy).split("\n\n"), policy["in_force"].lower
+    return {"id": policy_id, "title": title} | check_text(conn, text, reviewed, today)
 
 
 def check_text(conn: psycopg.Connection, text: list[str], reviewed: date, today: date) -> dict:

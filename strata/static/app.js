@@ -743,6 +743,19 @@ $("sample").onclick = async () => {
 
 $("key").value = sessionStorage.getItem("key") || "";
 $("key").onchange = () => sessionStorage.setItem("key", key());
+// A fresh page also clears any policy text still on this one.
+$("forget").onclick = () => {
+  sessionStorage.removeItem("key");
+  localStorage.removeItem("recent"); // questions can say a lot about a company
+  $("key").value = "";
+  location.replace("/"); // the address can hold the last question
+};
+// Left alone for 15 minutes, for example on a shared computer, the page locks itself.
+let idle;
+const active = () => { clearTimeout(idle); idle = setTimeout(() => { if (key()) $("forget").click(); }, 15 * 60000); };
+for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, active);
+active();
+
 async function loadPolicies() {
   const all = await api("/api/policies", auth());
   $("policies").replaceChildren(...all.map((p) => policy(p, true)));

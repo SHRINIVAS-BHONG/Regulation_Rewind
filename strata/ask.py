@@ -12,8 +12,8 @@ from typing import NamedTuple
 
 import psycopg
 
-from . import embed, spelling
-from .search import DETAILS, Hit, other_times, search
+from . import embed, private, spelling
+from .search import DETAILS, Hit, other_times, search, terms
 
 # A best match less similar than this is reported as "nothing matches well". Set a little
 # below every covered question tried in typed_questions.py, because refusing a real question
@@ -114,7 +114,9 @@ def ask(
     `match` says how far to trust the results: "good", "weak" (the nearest text, but
     probably not an answer) or "none" (there was nothing to search for).
     """
-    used = question if exact else spelling.correct(conn, question)
+    own = private.load(conn)
+    own_words = {word for p in own for word in p.weights}
+    used = question if exact else spelling.correct(conn, question, own_words)
     mentioned, rest = named(conn, used)
     cited = citations(conn, used)
     answer = {
@@ -141,10 +143,7 @@ def ask(
             "not_in_force_on_this_date": past,
             "match": "good" if hits or past else "weak",
         }
-    terms = conn.execute(
-        "SELECT tsvector_to_array(to_tsvector('english', %s)) AS t", (used,)
-    ).fetchone()["t"]
-    if not any(re.search(r"\w{2}", t) for t in terms):
+    if not any(re.search(r"\w{2}", t) for t in terms(conn, used)):
         return answer | {"match": "none"}
     if mentioned and not re.search(r"\w{3}", rest):
         return answer | {"match": "name"}  # only a regulation's name: offer to browse it
@@ -152,17 +151,17 @@ def ask(
         regulations, answer["only_in_named"] = [r["key"] for r in mentioned], True
         used = rest if len(rest.split()) > 1 else used
     vector = embed.query(used)
-    options = {"kinds": kinds, "regulations": regulations, "vector": vector}
+    options = {"kinds": kinds, "regulations": regulations, "vector": vector, "own": own}
     found = search(conn, used, day, limit=limit, **options)
     pinned = {h.section_id for h in hits}
     results = (hits + [h for h in found if h.section_id not in pinned])[:limit]
-    if not hits and closeness(conn, vector, day, kinds, regulations) < CLOSE_ENOUGH:
+    if not hits and closeness(conn, vector, day, kinds, regulations, own) < CLOSE_ENOUGH:
         return answer | {"match": "weak", "results": results}
     other = other_times(conn, used, day, results, **options)
     return answer | {"results": results, "not_in_force_on_this_date": other}
 
 
-def closeness(conn, vector, day: date, kinds=None, regulations=None) -> float:
+def closeness(conn, vector, day: date, kinds=None, regulations=None, own=()) -> float:
     """Cosine similarity between the question and the nearest passage."""
     row = conn.execute(
         """SELECT 1 - min(p.embedding <=> %(vector)s) AS s
@@ -172,12 +171,15 @@ def closeness(conn, vector, day: date, kinds=None, regulations=None) -> float:
              AND (%(regulations)s::text[] IS NULL OR s.regulation = ANY(%(regulations)s))""",
         {"vector": vector, "day": day, "kinds": kinds, "regulations": regulations},
     ).fetchone()
-    return row["s"] or 0.0
+    mine = [] if regulations or (kinds and "policy" not in kinds) else [p for p in own if p.on(day)]
+    return max([row["s"] or 0.0, *(1 - d for _, d in private.by_meaning(mine, vector))])
 
 
 def suggest(conn: psycopg.Connection, typed: str, limit: int = 6) -> list[dict]:
     """Regulations, rules and the company's policies whose name looks like what was typed."""
-    options = list(dict.fromkeys([typed, spelling.correct(conn, typed)]))
+    mine = private.load(conn)
+    own, words = {p.section_id: p.title for p in mine}, {w for p in mine for w in p.weights}
+    options = list(dict.fromkeys([typed, spelling.correct(conn, typed, words)]))
     return conn.execute(
         """
         WITH names AS (
@@ -185,10 +187,11 @@ def suggest(conn: psycopg.Connection, typed: str, limit: int = 6) -> list[dict]:
                    name || ' ' || array_to_string(aliases, ' ') AS text
             FROM regulations
             UNION ALL
-            SELECT s.kind, s.id::text, s.heading, coalesce(r.name, 'Your policy'), 0,
-                   s.number || ' ' || s.heading
-            FROM sections s LEFT JOIN regulations r ON r.key = s.regulation
-            WHERE s.kind IN ('rule', 'policy')
+            SELECT s.kind, s.id::text, s.heading, r.name, 0, s.number || ' ' || s.heading
+            FROM sections s JOIN regulations r ON r.key = s.regulation WHERE s.kind = 'rule'
+            UNION ALL
+            SELECT 'policy', id::text, title, 'Your policy', 0, title
+            FROM unnest(%(ids)s::bigint[], %(titles)s::text[]) AS own (id, title)
         ), scored AS (
             SELECT names.*, max(word_similarity(t, text)) + bonus AS score
             FROM names, unnest(%(options)s::text[]) t
@@ -197,5 +200,5 @@ def suggest(conn: psycopg.Connection, typed: str, limit: int = 6) -> list[dict]:
         SELECT type, id, name, detail FROM scored WHERE score > 0.55
         ORDER BY score DESC, length(name), id LIMIT %(limit)s
         """,
-        {"options": options, "limit": limit},
+        {"options": options, "limit": limit, "ids": list(own), "titles": list(own.values())},
     ).fetchall()

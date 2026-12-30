@@ -103,22 +103,18 @@ def test_companies_cannot_see_or_change_each_other(client, company):
 def test_the_database_hides_rows_even_if_our_code_forgets_to(client, company, database):
     upload(client, company(), "Our secret walrus plan follows 12 CFR 1099.9 rules.")
     with database.session("somebody-else") as conn:
-        for table in ("passages", "versions"):
-            count = f"SELECT count(*) AS n FROM {table} WHERE text LIKE '%walrus%'"
+        for table in ("sections", "versions", "private_passages"):
+            count = f"SELECT count(*) AS n FROM {table} WHERE org_id IS NOT NULL"
             assert conn.execute(count).fetchone()["n"] == 0
-        conn.execute("DELETE FROM sections")  # no WHERE
-        conn.execute("UPDATE passages SET text = 'x'")
-    with database.session() as conn:
-        assert conn.execute("SELECT count(*) AS n FROM sections").fetchone()["n"] > 0
-        assert (
-            conn.execute("SELECT count(*) AS n FROM passages WHERE text = 'x'").fetchone()["n"] == 0
-        )
+        for table in ("sections", "versions", "private_passages"):
+            assert conn.execute(f"DELETE FROM {table}").rowcount == 0  # no WHERE
 
 
 @pytest.mark.parametrize(
     "sql",
     ["INSERT INTO sections (kind, regulation, number, heading) VALUES ('rule', '12-1099', '1', '')",
      "INSERT INTO organisations VALUES ('x', 'x')", "DELETE FROM api_keys", "DROP TABLE passages",
+     "SELECT * FROM organisations", "SELECT * FROM api_keys", "UPDATE passages SET text = 'x'",
      "UPDATE settings SET value = 'x'"],
 )  # fmt: skip
 def test_the_web_app_cannot_change_regulations_or_keys(database, sql):
@@ -134,14 +130,14 @@ def test_the_company_does_not_stick_to_a_connection(database):
             assert conn.execute("SELECT current_setting('strata.org') AS o").fetchone()["o"] == ""
 
 
-def test_deleting_a_policy_removes_everything(client, company, database):
+def test_deleting_a_policy_removes_everything(client, company, address):
     who = company()
     policy = upload(client, who, "An xylophonic promise under 12 CFR 1099.9 of the rules.").json()
-    with database.session() as conn:
-        count = "SELECT count(*) AS n FROM postings WHERE term LIKE 'xylophon%'"
-        assert conn.execute(count).fetchone()["n"] == 1
-        assert client.delete(f"/api/policies/{policy['id']}", headers=who).status_code == 204
-        assert conn.execute(count).fetchone()["n"] == 0
+    assert client.delete(f"/api/policies/{policy['id']}", headers=who).status_code == 204
+    with owner(address) as conn:
+        for table in ("versions", "private_passages"):
+            count = f"SELECT count(*) AS n FROM {table} WHERE section_id = %s"
+            assert conn.execute(count, (policy["id"],)).fetchone()["n"] == 0
 
 
 def word_file(*paragraphs):

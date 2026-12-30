@@ -14,7 +14,7 @@ from datetime import date
 import numpy as np
 import psycopg
 
-from . import embed
+from . import embed, private
 
 DEPTH = 50  # candidates taken from each search
 RRF_K = 60  # from the original paper; larger values trust top ranks less
@@ -24,7 +24,8 @@ SCOPE = """(%(kinds)s::text[] IS NULL OR s.kind = ANY(%(kinds)s))
     AND (%(regulations)s::text[] IS NULL OR s.regulation = ANY(%(regulations)s))"""
 
 BY_MEANING = f"""
-    SELECT p.id FROM passages p JOIN sections s ON s.id = p.section_id
+    SELECT p.id, p.embedding <=> %(vector)s AS distance
+    FROM passages p JOIN sections s ON s.id = p.section_id
     WHERE {IN_FORCE} AND {SCOPE}
     ORDER BY p.embedding <=> %(vector)s, p.id LIMIT %(depth)s"""
 
@@ -35,7 +36,7 @@ BY_WORDS = f"""
         WHERE term = ANY(tsvector_to_array(to_tsvector('english', %(question)s)))
         GROUP BY passage_id
     )
-    SELECT p.id FROM scores JOIN passages p ON p.id = scores.passage_id
+    SELECT p.id, scores.score FROM scores JOIN passages p ON p.id = scores.passage_id
     JOIN sections s ON s.id = p.section_id
     WHERE {IN_FORCE} AND {SCOPE}
     ORDER BY scores.score DESC, p.id LIMIT %(depth)s"""
@@ -75,6 +76,19 @@ def merge(rankings: dict[str, list[int]], k: int = RRF_K) -> dict[int, float]:
     return dict(sorted(scores.items(), key=lambda item: (-item[1], item[0])))
 
 
+def terms(conn: psycopg.Connection, text: str) -> list[str]:
+    row = conn.execute("SELECT tsvector_to_array(to_tsvector('english', %s)) AS t", (text,))
+    return row.fetchone()["t"]
+
+
+def _details(p: private.Passage) -> dict:
+    return {
+        "id": p.id, "paragraph": "", "text": p.text, "in_force": p.in_force,
+        "section_id": p.section_id, "kind": "policy", "regulation": None,
+        "number": p.title, "heading": p.title,
+    }  # fmt: skip
+
+
 def search(
     conn: psycopg.Connection,
     question: str,
@@ -85,25 +99,38 @@ def search(
     regulations: list[str] | None = None,
     methods: tuple[str, ...] = ("meaning", "words"),
     vector: np.ndarray | None = None,
+    own: list[private.Passage] | None = None,
 ) -> list[Hit]:
-    """The best passages, at most one per section. `day=None` searches every version."""
+    """The best passages, at most one per section. `day=None` searches every version.
+
+    `own` is the company's policies from private.load, ranked together with the rules.
+    """
     values = {"day": day, "kinds": kinds, "depth": DEPTH, "question": question}
     values["regulations"] = regulations
+    use_own = not regulations and (not kinds or "policy" in kinds)
+    own = [p for p in own or [] if use_own and p.on(day)]
     rankings = {}
     if "meaning" in methods:
         values["vector"] = embed.query(question) if vector is None else vector
-        rankings["meaning"] = [r["id"] for r in conn.execute(BY_MEANING, values)]
+        found = [(r["id"], r["distance"]) for r in conn.execute(BY_MEANING, values)]
+        found += private.by_meaning(own, values["vector"])
+        rankings["meaning"] = [i for i, _ in sorted(found, key=lambda x: x[1])][:DEPTH]
     if "words" in methods:
-        rankings["words"] = [r["id"] for r in conn.execute(BY_WORDS, values)]
+        found = [(r["id"], r["score"]) for r in conn.execute(BY_WORDS, values)]
+        found += private.by_words(own, terms(conn, question) if own else [])
+        rankings["words"] = [i for i, _ in sorted(found, key=lambda x: -x[1])][:DEPTH]
     scores = merge(rankings)
     rows = {r["id"]: r for r in conn.execute(DETAILS, (list(scores),))}
+    mine = {p.id: p for p in own}
     hits, seen = [], set()
     for passage, score in scores.items():
-        row = rows[passage]
+        row = rows.get(passage) or _details(mine[passage])
         if row["section_id"] in seen:
             continue
         seen.add(row["section_id"])
-        spans = [(r.lower, r.upper) for r in row.pop("in_force")]
+        spans = row.pop("in_force")
+        if passage > 0:
+            spans = [(r.lower, r.upper) for r in spans]
         del row["id"]
         found_by = [name for name, ranking in rankings.items() if passage in ranking]
         hits.append(Hit(**row, in_force=spans, score=score, found_by=found_by))

@@ -29,18 +29,15 @@ def distance(a: str, b: str) -> int:
     return last[-1]
 
 
-def known(conn: psycopg.Connection, word: str) -> bool:
+def known(conn: psycopg.Connection, word: str, own: set[str]) -> bool:
     if embed.is_word(word):
         return True
     row = conn.execute(
-        """SELECT EXISTS (SELECT 1 FROM words WHERE word = %(w)s AND uses > 1)
-               OR EXISTS (SELECT 1 FROM postings o JOIN passages p ON p.id = o.passage_id
-                          WHERE p.org_id IS NOT NULL
-                            AND o.term = ANY(tsvector_to_array(to_tsvector('english', %(w)s))))
-               AS known""",
+        """SELECT EXISTS (SELECT 1 FROM words WHERE word = %(w)s AND uses > 1) AS public,
+                  tsvector_to_array(to_tsvector('english', %(w)s)) AS stems""",
         {"w": word},
     ).fetchone()
-    return row["known"]
+    return row["public"] or not own.isdisjoint(row["stems"])
 
 
 def best_match(conn: psycopg.Connection, word: str) -> str | None:
@@ -60,12 +57,12 @@ def best_match(conn: psycopg.Connection, word: str) -> str | None:
     return options[0][3] if options else None
 
 
-def correct(conn: psycopg.Connection, question: str) -> str:
-    """The question with unknown words replaced, or unchanged."""
+def correct(conn: psycopg.Connection, question: str, own: set[str] = frozenset()) -> str:
+    """The question with unknown words replaced. `own` holds words from the company's policies."""
 
     def fix(match: re.Match) -> str:
         word = match[0].lower()
-        if known(conn, word) or not (better := best_match(conn, word)):
+        if known(conn, word, own) or not (better := best_match(conn, word)):
             return match[0]
         if match[0].isupper():
             return better.upper()

@@ -60,7 +60,7 @@ def main(path: str) -> dict:
                     (paper["_id"], paper["title"]),
                 ).fetchone()["id"]
                 row = ("", paper["text"], [(date(2000, 1, 1), None)], vector)
-                ids += save_passages(conn, section, None, [row])
+                ids += save_passages(conn, section, [row])
             count_terms(conn)
             index_terms(conn, ids)
             conn.commit()

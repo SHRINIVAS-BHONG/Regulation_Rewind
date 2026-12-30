@@ -66,9 +66,7 @@ def test_word_scores_match_a_separate_bm25(conn):
         documents.setdefault(r["id"], Counter())[r["lexeme"]] = r["n"]
     average = sum(sum(d.values()) for d in documents.values()) / len(documents)
     in_documents = Counter(term for d in documents.values() for term in d)
-    stored = conn.execute(
-        "SELECT o.* FROM postings o JOIN passages p ON p.id = passage_id"  # public ones only
-    ).fetchall()
+    stored = conn.execute("SELECT * FROM postings").fetchall()
     assert len(stored) == sum(map(len, documents.values()))
     for r in stored:
         d, n = documents[r["passage_id"]], in_documents[r["term"]]
@@ -114,7 +112,7 @@ def test_an_unknown_model_stops_the_program(monkeypatch):
 
 def test_loading_again_changes_nothing_and_embeds_nothing(address, folder):
     with owner(address) as conn:
-        content = "SELECT text, in_force::text FROM passages WHERE org_id IS NULL ORDER BY 1, 2"
+        content = "SELECT text, in_force::text FROM passages ORDER BY 1, 2"
         before = conn.execute(content).fetchall()
         result = load_regulations(conn, folder, REGULATIONS, NOTICES)
         assert result["newly_embedded"] == 0

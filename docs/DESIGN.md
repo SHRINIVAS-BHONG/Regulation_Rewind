@@ -12,7 +12,7 @@ The first version of this project was a general document search: vectors plus Po
 | Text search needs **every** word to match (`websearch_to_tsquery`) | It found nothing beyond the question's own source for 61% of questions | BM25: any word counts, rare words count more |
 | If the AI model failed to load, it used made-up vectors | Search looked healthy and returned nonsense | The program refuses to start |
 | Tests replaced the database and the model with imitations | They could not have caught the problem above | Tests use a real database and the real model |
-| No login, and it fetched any web address it was given | Anyone could read everything, or reach private servers through it | Access keys, database-enforced separation, no fetching |
+| No login, and it fetched any web address it was given | Anyone could read everything, or reach private servers through it | Access keys, database-enforced separation, encryption, no fetching |
 | PyMuPDF for PDFs | Its AGPL licence conflicts with the "proprietary" licence the project declared | pypdf, which is BSD-licensed |
 | Celery, Redis, a cache | Three more services to run, for work that takes seconds | PostgreSQL only |
 
@@ -80,8 +80,20 @@ Search always returns its nearest passages, so "pizza recipe" used to get a page
 
 The web app connects with limited rights. For each request it names the company, and PostgreSQL hides every other company's rows. Tests run `SELECT` and `DELETE` with no condition at all and check that nothing leaks.
 
-**Known gap.** The word index does not hide which words exist in other companies' policies, only the policies. The app never exposes that index. Spelling correction uses it, but only through policies the visitor may read.
+## What if someone steals the database?
+
+Hiding rows does not help against a copied disk or backup, so policies are encrypted before they are stored.
+
+- **The search index is encrypted too.** An early version hid policies but left their words readable in the index. Vectors also reveal much of the text they came from. Both are now sealed with the text.
+- **So PostgreSQL cannot search them.** The app opens one company's passages in memory for each search and ranks them with the public rules, using the same formulas. This takes about 50 ms per 1,000 passages. It would not suit a company with hundreds of thousands.
+- **Each value is tied to its company and place.** Copying a row to another company makes it unreadable instead of visible.
+- **The app stops if the secret is wrong or missing,** so data is never saved under two secrets by accident.
+- **The web app cannot list companies or access keys.** It can only ask which company one key belongs to.
+
+A test saves a policy, reads every row of every table, and looks for the policy's words, its title, the company name and the key. Eleven of twelve bugs planted in this code were caught. The twelfth gave all companies one key, and leaks nothing because each value still names its company.
+
+**Remaining gaps.** While saving, PostgreSQL briefly handles the text in memory to split it into words, and could write it to a temporary file. Review dates and sizes stay readable. The limit on wrong keys is counted per running copy of the app.
 
 ## What would a real deployment need?
 
-Single sign-on and roles in place of one key per company, a rate limit, a nightly update from the eCFR, email alerts when a cited rule changes, backups, an outside security review, and a compliance officer to say whether the reports are useful.
+Single sign-on and roles in place of one key per company, a record of who opened what, a managed store for the secret with regular replacement, a nightly update from the eCFR, email alerts when a cited rule changes, backups, an outside security review, and a compliance officer to say whether the reports are useful.

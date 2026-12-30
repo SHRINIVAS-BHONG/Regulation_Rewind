@@ -8,8 +8,7 @@
 <link rel="icon" href="/static/icon.svg">
 <link rel="preload" href="/static/font/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
-  document.documentElement.classList.toggle("calm", localStorage.getItem("effects") === "off");</script>
+<script src="/static/theme.js"></script>
 </head>
 <body>
 <div id="sky" aria-hidden="true"><i id="stars"></i><i id="sun"></i></div>
@@ -128,12 +127,13 @@
     <div id="report"></div>
     <details id="company">
       <summary>Save policies for your company</summary>
-      <p class="soft">Saved policies stay private to your company and can be checked again later. You need an access key, made with <code>python -m strata create-company "My Company"</code>.</p>
+      <p class="soft">Saved policies are encrypted, and only your company's access key opens them here. You need an access key, made with <code>python -m strata create-company "My Company"</code>.</p>
       <form id="save-form">
         <label>Access key <input id="key" type="password" autocomplete="off"></label>
         <label>Name for this policy <input id="title" maxlength="200" autocomplete="off"></label>
         <button id="save" type="submit">Save policy</button>
         <button id="load" type="button">Show saved policies</button>
+        <button id="forget" type="button">Lock</button>
       </form>
       <p id="save-status" role="status"></p>
       <div id="policies"></div>

@@ -47,38 +47,49 @@ def check_model(conn: psycopg.Connection) -> None:
         )
 
 
-def save_passages(conn, section_id: int, org_id: str | None, rows: Sequence[tuple]) -> list[int]:
+def save_passages(conn, section_id: int, rows: Sequence[tuple]) -> list[int]:
     """Rows are (paragraph, text, spans, vector)."""
     ids = []
     for paragraph, text, spans, vector in rows:
         found = conn.execute(
-            """INSERT INTO passages (section_id, org_id, paragraph, text, in_force, embedding)
-               VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-            (section_id, org_id, paragraph, text, Multirange([period(s) for s in spans]), vector),
+            """INSERT INTO passages (section_id, paragraph, text, in_force, embedding)
+               VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+            (section_id, paragraph, text, Multirange([period(s) for s in spans]), vector),
         ).fetchone()
         ids.append(found["id"])
     return ids
 
 
+# BM25, over rows of (id, text). Words are PostgreSQL's own English forms: "servicers" is
+# "servic". A word the regulations never use counts as very rare.
+WEIGHTS = """
+    WITH source AS ({source}), words AS (
+        SELECT id, w.lexeme AS term, cardinality(w.positions) AS tf,
+               sum(cardinality(w.positions)) OVER (PARTITION BY id) AS length
+        FROM source, unnest(to_tsvector('english', text)) w
+    ), average AS (SELECT value::real AS length FROM settings WHERE name = 'average_length'),
+    rare AS (SELECT max(idf) AS idf FROM terms)
+    SELECT w.term, w.id, (coalesce(t.idf, rare.idf) * w.tf * (%(k1)s + 1)
+           / (w.tf + %(k1)s * (1 - %(b)s + %(b)s * w.length / average.length)))::real AS weight
+    FROM words w CROSS JOIN average CROSS JOIN rare LEFT JOIN terms t USING (term)"""
+
+
 def index_terms(conn, passage_ids: list[int]) -> None:
-    """BM25 weights, from PostgreSQL's own English word forms ("servicers" -> "servic")."""
+    source = """SELECT p.id, s.heading || ' ' || p.text AS text FROM passages p
+                JOIN sections s ON s.id = p.section_id WHERE p.id = ANY(%(ids)s)"""
     conn.execute(
-        """
-        WITH words AS (
-            SELECT p.id, w.lexeme AS term, cardinality(w.positions) AS tf,
-                   sum(cardinality(w.positions)) OVER (PARTITION BY p.id) AS length
-            FROM passages p JOIN sections s ON s.id = p.section_id,
-                 unnest(to_tsvector('english', s.heading || ' ' || p.text)) w
-            WHERE p.id = ANY(%(ids)s)
-        ), average AS (SELECT value::real AS length FROM settings WHERE name = 'average_length'),
-        rare AS (SELECT max(idf) AS idf FROM terms)
-        INSERT INTO postings (term, passage_id, weight)
-        SELECT w.term, w.id, coalesce(t.idf, rare.idf) * w.tf * (%(k1)s + 1)
-               / (w.tf + %(k1)s * (1 - %(b)s + %(b)s * w.length / average.length))
-        FROM words w CROSS JOIN average CROSS JOIN rare LEFT JOIN terms t USING (term)
-        """,
+        "INSERT INTO postings (term, passage_id, weight) " + WEIGHTS.format(source=source),
         {"ids": passage_ids, "k1": K1, "b": B},
     )
+
+
+def term_weights(conn, texts: list[str]) -> list[dict[str, float]]:
+    """The same weights for text that must not be stored in readable form."""
+    source = "SELECT id, text FROM unnest(%(texts)s::text[]) WITH ORDINALITY AS t (text, id)"
+    found: list[dict[str, float]] = [{} for _ in texts]
+    for r in conn.execute(WEIGHTS.format(source=source), {"texts": texts, "k1": K1, "b": B}):
+        found[r["id"] - 1][r["term"]] = r["weight"]
+    return found
 
 
 def count_terms(conn) -> None:
@@ -90,7 +101,6 @@ def count_terms(conn) -> None:
             SELECT p.id, w.lexeme AS term, cardinality(w.positions) AS tf
             FROM passages p JOIN sections s ON s.id = p.section_id,
                  unnest(to_tsvector('english', s.heading || ' ' || p.text)) w
-            WHERE p.org_id IS NULL
         ), total AS (SELECT count(DISTINCT id) AS n, sum(tf) AS words FROM words),
         average AS (
             INSERT INTO settings SELECT 'average_length', (words::numeric / n)::text FROM total
@@ -112,7 +122,7 @@ def count_words(conn) -> None:
         SELECT word, sum(uses) FROM (
             SELECT regexp_split_to_table(lower(s.heading || ' ' || p.text), '[^a-z]+') AS word,
                    1 AS uses
-            FROM passages p JOIN sections s ON s.id = p.section_id WHERE p.org_id IS NULL
+            FROM passages p JOIN sections s ON s.id = p.section_id
             UNION ALL
             SELECT regexp_split_to_table(lower(name || ' ' || array_to_string(aliases, ' ')),
                                          '[^a-z]+'), 20
@@ -144,7 +154,7 @@ def load_regulations(
     known = {}
     for row in conn.execute(
         """SELECT s.heading, p.text, p.embedding FROM passages p
-           JOIN sections s ON s.id = p.section_id WHERE p.org_id IS NULL"""
+           JOIN sections s ON s.id = p.section_id"""
     ):
         known[context(row["heading"], row["text"])] = row["embedding"]
     missing = sorted(wanted - known.keys())
@@ -181,7 +191,7 @@ def load_regulations(
                 (p.paragraph, p.text, spans, known[context(s.heading, p.text)])
                 for p, spans in h.passages.items()
             ]
-            ids += save_passages(conn, section_id, None, rows)
+            ids += save_passages(conn, section_id, rows)
     count_terms(conn)
     count_words(conn)
     index_terms(conn, ids)

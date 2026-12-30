@@ -63,7 +63,20 @@ question + date ─► by meaning (vectors) ─┐                     ▼
 3. **Two searches are merged.** Meaning finds "ring me about money I owe". Words find "§ 1026.43".
 4. **If the best match belongs to another time, it says so:** "This rule took effect on 30 Nov 2021."
 5. **Questions are typed by people.** Misspelled words are corrected, and it says so. "HIPAA" or "Reg Z" limits the search to that regulation, and "1026.43" opens that rule. If nothing matches well, it says that instead of showing its nearest guess.
-6. **PostgreSQL separates companies.** Row-level security hides other companies' policies even if the code forgets to.
+6. **Company data is encrypted and kept apart.** See below.
+
+## Protecting company data
+
+- **A stolen database or backup does not reveal policies.** Their text, titles, search index and the company's name are encrypted (AES-256-GCM) before they reach PostgreSQL's tables. The secret is kept outside the database. Each company has its own key.
+- **Companies cannot see each other.** PostgreSQL hides other companies' rows even if the code forgets to, and an encrypted row moved to another company does not open.
+- **Access keys** are 256 random bits, and only a hash is stored. Ten wrong tries block a visitor for five minutes. `new-key` replaces a leaked key at once.
+- **In the browser,** "Lock" removes the key, recent questions and any policy text. It also happens after 15 idle minutes. Only the site's own scripts can run.
+- **On the network,** keys and policies are refused over plain HTTP, except on your own computer.
+- **Checking a policy without saving it** needs no key and stores nothing.
+
+What this does not cover: someone who controls the running server, or has both the database and the secret, can read everything. Review dates, the number of policies and their approximate size stay visible in the database. A company shares one key, so there are no personal logins or record of who did what. No outside expert has reviewed it.
+
+**Back up `data/encryption.key`, away from the database.** Without it, nobody can recover saved policies.
 
 The reasons behind each choice, and what was tried and dropped, are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -85,10 +98,14 @@ python -m strata create-company "My Company"  # optional: a key for saving polic
 Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real.
 
 ```powershell
-pytest                                        # 97 tests, about 20 s
+pytest                                        # 111 tests, about 20 s
 python -m strata.evaluate                     # the results table, about a minute
 python -m strata.typed_questions              # spelling and unmatched questions, about a minute
 ```
+
+Manage companies with `python -m strata list-companies`, `new-key "My Company"` and `delete-company "My Company"`.
+
+On a server, set `STRATA_ENCRYPTION_KEY` (32 random bytes in base64) from a secret store, and put it behind HTTPS. Set `FORWARDED_ALLOW_IPS` to the proxy's address, so the app can tell visitors apart and see that the connection is safe.
 
 Everything can also run in Docker: `docker compose run --rm load`, then `docker compose --profile web up`.
 
@@ -112,5 +129,6 @@ Everything can also run in Docker: `docker compose run --rm load`, then `docker 
 | `strata/search.py` | Dated search |
 | `strata/ask.py`, `spelling.py` | Typed questions: spelling, names, rule numbers, no match |
 | `strata/history.py`, `policies.py` | Comparing versions, checking policies |
+| `strata/vault.py`, `private.py`, `guard.py` | Encryption, searching encrypted policies, limits and safe headers |
 | `strata/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
 | `strata/api.py`, `static/` | Web app |

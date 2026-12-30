@@ -8,6 +8,8 @@ from difflib import SequenceMatcher
 
 import psycopg
 
+from . import vault
+
 Part = tuple[str, str]  # ("same" | "added" | "removed", text)
 
 
@@ -46,10 +48,18 @@ def compare(old: str, new: str) -> list[list[Part]]:
 
 def text_on(conn: psycopg.Connection, section_id: int, day: date) -> str | None:
     row = conn.execute(
-        "SELECT text FROM versions WHERE section_id = %s AND in_force @> %s::date",
+        "SELECT * FROM versions WHERE section_id = %s AND in_force @> %s::date",
         (section_id, day),
     ).fetchone()
-    return row["text"] if row else None
+    if row is None:
+        return None
+    return row["text"] if row["org_id"] is None else open_version(row)
+
+
+def open_version(row: dict) -> str:
+    """The text of a policy's version."""
+    place = f"version/{row['section_id']}/{row['in_force'].lower}"
+    return vault.unseal(row["org_id"], place, row["sealed"]).decode()
 
 
 def versions(conn: psycopg.Connection, section_id: int) -> list[dict]:

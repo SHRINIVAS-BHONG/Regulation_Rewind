@@ -112,7 +112,7 @@ def prepare_original() -> None:
         conn.execute("DROP MATERIALIZED VIEW IF EXISTS first_design")
         conn.execute(
             """CREATE MATERIALIZED VIEW first_design AS
-               SELECT id, to_tsvector('english', text) AS tsv FROM passages WHERE org_id IS NULL"""
+               SELECT id, to_tsvector('english', text) AS tsv FROM passages"""
         )
         conn.execute("CREATE INDEX ON first_design USING gin (tsv)")
         conn.execute("GRANT SELECT ON first_design TO strata_app")
@@ -276,7 +276,7 @@ def main() -> None:
             """SELECT count(*) AS unique_passages,
                       sum((SELECT count(*) FROM versions v WHERE v.section_id = p.section_id
                            AND p.in_force && datemultirange(v.in_force))) AS passages_in_versions
-               FROM passages p WHERE org_id IS NULL"""
+               FROM passages p"""
         ).fetchone()
         empty = sum(words_found_nothing(conn, q) for q in questions)
     answers = [" ".join(q.answer) for q in questions]

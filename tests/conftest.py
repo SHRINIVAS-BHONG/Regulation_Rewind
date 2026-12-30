@@ -1,7 +1,9 @@
 """Real PostgreSQL and the real embedding model, on a small made-up regulation."""
 
+import base64
 import gzip
 import os
+import secrets
 import uuid
 from datetime import date
 
@@ -15,6 +17,8 @@ from strata.db import DEFAULT_URL, Database, owner
 from strata.ecfr import Regulation
 from strata.ingest import load_regulations
 
+# A throwaway key, so tests never touch the real one.
+os.environ["STRATA_ENCRYPTION_KEY"] = base64.b64encode(secrets.token_bytes(32)).decode()
 SERVER = os.environ.get("TEST_DATABASE_SERVER", DEFAULT_URL.rsplit("/", 1)[0])
 KEY = "12-1099"
 REGULATIONS = {
@@ -118,7 +122,9 @@ def conn(database):
 
 @pytest.fixture(scope="session")
 def client(address):
-    with TestClient(create_app(address)) as client:
+    app = create_app(address)
+    app.state.uploads.most = app.state.wrong_keys.most = 10_000  # the tests come from one visitor
+    with TestClient(app, base_url="http://localhost") as client:
         yield client
 
 

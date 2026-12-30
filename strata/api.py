@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
-from . import embed, history, policies
+from . import embed, guard, history, policies, private, vault
 from .ask import ask, suggest
 from .db import Database
 from .ingest import check_model
@@ -30,13 +30,18 @@ def organisation(request: Request, authorization: Annotated[str, Header()] = "")
     """The company behind the access key. None without a key; a wrong key is an error."""
     if not authorization:
         return None
+    guard.require_safe_connection(request)
+    who, wrong_keys = guard.visitor(request), request.app.state.wrong_keys
+    if wrong_keys.reached(who):
+        raise HTTPException(429, "too many wrong access keys. Try again in a few minutes")
     key = authorization.removeprefix("Bearer ").strip()
     with request.app.state.db.session() as conn:
         row = conn.execute(
-            "SELECT org_id FROM api_keys WHERE sha256 = %s",
+            "SELECT company_for_key(%s) AS org_id",
             (hashlib.sha256(key.encode()).digest(),),
         ).fetchone()
-    if row is None:
+    if row["org_id"] is None:
+        wrong_keys.add(who)
         raise HTTPException(401, "invalid access key")
     return row["org_id"]
 
@@ -47,7 +52,12 @@ def member(org: Annotated[str | None, Depends(organisation)]) -> str:
     return org
 
 
-def read_upload(file: UploadFile, reviewed: date) -> list[str]:
+def read_upload(request: Request, file: UploadFile, reviewed: date) -> list[str]:
+    guard.require_safe_connection(request)
+    who, uploads = guard.visitor(request), request.app.state.uploads
+    if uploads.reached(who):
+        raise HTTPException(429, "too many files in a short time. Try again in a minute")
+    uploads.add(who)
     if reviewed > date.today():
         raise HTTPException(422, "the review date is in the future")
     return policies.read_file(file.filename or "", file.file.read(policies.MAX_BYTES + 1))
@@ -64,6 +74,7 @@ def create_app(address: str | None = None) -> FastAPI:
         try:
             with db.session() as conn:
                 check_model(conn)
+                vault.verify(conn)
                 row = conn.execute("SELECT value FROM settings WHERE name = 'model'").fetchone()
                 if row is None:
                     raise RuntimeError("no regulations loaded: run python -m strata.ingest")
@@ -73,6 +84,21 @@ def create_app(address: str | None = None) -> FastAPI:
             db.close()
 
     app = FastAPI(title="StrataSearch", version="1.0.0", lifespan=lifespan)
+    app.state.wrong_keys = guard.Limit(10, 300)
+    app.state.uploads = guard.Limit(30, 60)
+
+    @app.middleware("http")
+    async def protect(request: Request, call_next):
+        reply = await call_next(request)
+        for name, value in guard.HEADERS.items():
+            # The API's own documentation page loads its viewer from another site.
+            if not (request.url.path == "/docs" and name == "Content-Security-Policy"):
+                reply.headers[name] = value
+        api = request.url.path.startswith("/api/")
+        reply.headers["Cache-Control"] = "no-store" if api else "no-cache"
+        if request.url.scheme == "https":
+            reply.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return reply
 
     @app.exception_handler(OperationalError)
     @app.exception_handler(PoolTimeout)
@@ -167,6 +193,8 @@ def create_app(address: str | None = None) -> FastAPI:
             ).fetchone()
             if row is None:
                 raise HTTPException(404, "no such section")
+            if row["kind"] == "policy":
+                row["number"] = row["heading"] = private.titles(conn)[section_id]
             return {
                 **row,
                 "on": day,
@@ -189,9 +217,9 @@ def create_app(address: str | None = None) -> FastAPI:
             return history.changes(conn, after, until or date.today())
 
     @app.post("/api/check")
-    def check_file(file: UploadFile, reviewed: Annotated[date, Form()]):
+    def check_file(request: Request, file: UploadFile, reviewed: Annotated[date, Form()]):
         """Check a policy without saving it. No key is needed, because nothing is kept."""
-        text = read_upload(file, reviewed)
+        text = read_upload(request, file, reviewed)
         with session() as conn:
             return {"title": Path(file.filename or "").stem} | policies.check_text(
                 conn, text, reviewed, date.today()
@@ -204,12 +232,13 @@ def create_app(address: str | None = None) -> FastAPI:
 
     @app.post("/api/policies", status_code=201)
     def add_policy(
+        request: Request,
         org: Member,
         file: UploadFile,
         title: Annotated[str, Form(min_length=1, max_length=200)],
         reviewed: Annotated[date, Form()],
     ):
-        text = read_upload(file, reviewed)
+        text = read_upload(request, file, reviewed)
         with session(org) as conn:
             policy_id = policies.save(conn, org, title.strip(), reviewed, text)
             return policies.check(conn, policy_id, date.today())
@@ -217,8 +246,9 @@ def create_app(address: str | None = None) -> FastAPI:
     @app.get("/api/policies")
     def list_policies(org: Member):
         with session(org) as conn:
-            found = conn.execute("SELECT id FROM sections WHERE kind = 'policy' ORDER BY number")
-            return [policies.check(conn, r["id"], date.today()) for r in found.fetchall()]
+            found = conn.execute("SELECT id FROM sections WHERE kind = 'policy' ORDER BY id")
+            reports = [policies.check(conn, r["id"], date.today()) for r in found.fetchall()]
+        return sorted(reports, key=lambda report: report["title"].lower())
 
     @app.delete("/api/policies/{policy_id}", status_code=204)
     def delete_policy(policy_id: int, org: Member):
