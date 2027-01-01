@@ -115,7 +115,7 @@ async function drawLog(older = false) {
 $("more").onclick = () => attempt(() => drawLog(true));
 $("export").onclick = () => attempt(async () => {
   const address = URL.createObjectURL(await api("/api/export"));
-  el("a", { href: address, download: "strata-export.zip" }).click();
+  el("a", { href: address, download: "regulation-rewind-export.zip" }).click();
   setTimeout(() => URL.revokeObjectURL(address), 60000);
   await drawLog();
 }, "Downloaded. The file is not encrypted, so keep it somewhere safe.");

@@ -1,6 +1,10 @@
-# StrataSearch
+# Regulation Rewind
 
 **Search regulations as they stood on any date, and find company policies that cite outdated rules.**
+
+Python, FastAPI, PostgreSQL with pgvector, a small language model that runs locally, and plain JavaScript. No outside AI service.
+
+[Results](#results) · [How it works](#how-it-works) · [Run it](#run-it) · [API](#use-it-from-a-program) · [Limits](#limits) · [Design decisions](docs/DESIGN.md)
 
 ![The first page: a policy goes out of date as the years pass](docs/landing.png)
 
@@ -8,7 +12,7 @@
 
 Rules change, but documents stay. A bank's policy, reviewed in 2018, still quotes a test that regulators replaced in 2021. An auditor asks what the rule said on the day a loan was made. Ordinary document search answers neither question: it treats every version as equally true, or keeps only the latest.
 
-StrataSearch answers three:
+Regulation Rewind answers three:
 
 - **What was the rule on this date?** Every result was in force on the day you choose.
 - **What changed, and why?** Any two versions compared word by word, with the official notices that announced the change.
@@ -35,20 +39,22 @@ Also in the page: play the years like a film and watch answers change, follow a 
 
 Measured on 512 questions about 174 different rules, each asked about a random date between 2017 and 2026. The questions and answers come from the regulations themselves: where one rule cites another, the citation is hidden and search has to find it.
 
-| Search | Right rule, right version, in the top five | Top-five results not in force that day | StrataSearch finds more, points [95% interval] |
+| Search | Right rule, right version, in the top five | Top-five results not in force that day | Regulation Rewind finds more, points [95% interval] |
 |---|---|---|---|
 | Common hybrid search, no dates (this project's first design) | 60.9% | 15.1% | +11.9 [8.3, 15.7] |
 | Only today's text | 66.2% | 9.4% | +6.6 [4.3, 9.2] |
 | Every version, no dates | 67.8% | 11.4% | +5.1 [3.1, 7.2] |
 | Search first, drop wrong dates afterwards | 68.8% | 0.0% | +4.1 [2.2, 6.2] |
-| **StrataSearch** | 72.9% | 0.0% | baseline |
+| **Regulation Rewind** | 72.9% | 0.0% | baseline |
 
 - Zero in the third column is by design, not luck: the database never returns text from another date. The other rows show how often that matters.
 - **Merging both searches is not proven better than meaning alone** here: 72.9% against 71.5%, with an interval of [-1.4, 4.2]. It is clearly better than words alone (67.0%).
 - **Spelling.** With three words of each question misspelled by a program, 97% of the words were restored exactly, and results returned to 72.9% from 70.5%. It wrongly changed 0.6% of correctly spelled questions.
 - **Admitting there is no answer.** On 50 new everyday questions, it turned away 21 of 25 about other subjects ("Which wine goes with fish?") and none of the 25 it covers. The project's author wrote these, so treat them as a rough guide.
 - **Check against a public benchmark.** On SciFact, with answers judged by people, word search scores 0.691 (nDCG@10). The [BEIR paper](https://arxiv.org/abs/2104.08663) reports 0.665 for BM25. Both searches merged score 0.726.
-- **Speed.** Half of all searches take under 68 ms and 95 of 100 under 86 ms, on a laptop, one at a time, without caching. With spelling correction and the other checks, a short question takes about 81 ms.
+- **Speed.** Half of all searches take about 68 ms or less, and 95 of 100 under 86 ms, on a laptop, one at a time, without caching. With spelling correction and the other checks, a short question takes about 81 ms.
+
+The recorded numbers are in [results/](results/), and the commands that produce them are under [Tests and measurements](#tests-and-measurements).
 
 ## How it works
 
@@ -102,9 +108,11 @@ The reasons behind each choice, and what was tried and dropped, are in [docs/DES
 
 ## Run it
 
-Needs Docker and Python 3.11 or newer.
+Needs Git, Docker (running) and Python 3.11 or newer.
 
 ```powershell
+git clone https://github.com/SHRINIVAS-BHONG/Regulation_Rewind.git
+cd Regulation_Rewind
 docker compose up -d db
 python -m venv .venv
 .venv\Scripts\activate                        # macOS/Linux: source .venv/bin/activate
@@ -116,11 +124,22 @@ python -m strata serve                        # http://127.0.0.1:8020, API docs 
 
 Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real. To save policies, create a company account on the page.
 
+Everything can also run in Docker: `docker compose run --rm load`, then `docker compose --profile web up`.
+
+The project began as a document search called StrataSearch. The Python package, commands and settings still use the short name `strata`.
+
+### Tests and measurements
+
 ```powershell
 pytest                                        # 144 tests, about 25 s
 python -m strata.evaluate                     # the results table, about a minute
 python -m strata.typed_questions              # spelling and unmatched questions, about a minute
+python -m strata.public_benchmark data/scifact.zip   # the SciFact check
 ```
+
+All of them need the database running. The tests load their own small regulation, so they do not need the download. The link to the SciFact file is at the top of `strata/public_benchmark.py`. GitHub Actions is set up to run the tests on Python 3.11 and 3.13 and to build the Docker image.
+
+### Manage companies
 
 Commands for whoever runs the server, each starting with `python -m strata`:
 
@@ -132,9 +151,33 @@ Commands for whoever runs the server, each starting with `python -m strata`:
 | `new-key "My Company"` | Replaces that key. The old one stops at once |
 | `delete-company "My Company"` | Deletes it with everything it saved |
 
-On a server, set `STRATA_ENCRYPTION_KEY` (32 random bytes in base64) from a secret store, and put it behind HTTPS. Set `FORWARDED_ALLOW_IPS` to the proxy's address, so the app can tell visitors apart and see that the connection is safe.
+### Settings
 
-Everything can also run in Docker: `docker compose run --rm load`, then `docker compose --profile web up`.
+Nothing needs to be set to run it on your own computer.
+
+| Variable | Use |
+|---|---|
+| `STRATA_DATABASE_URL` | The PostgreSQL address. Default: the database started by `docker compose` |
+| `STRATA_ENCRYPTION_KEY` | The encryption secret, 32 random bytes in base64. Without it, the key file is used |
+| `STRATA_KEY_FILE` | Where the key file is. Default: `data/encryption.key` |
+| `STRATA_URL` | The site's public address, used in `admin-link` links |
+| `FORWARDED_ALLOW_IPS` | The address of the proxy in front of the app |
+
+On a server, take `STRATA_ENCRYPTION_KEY` from a secret store and put the app behind HTTPS. Set `FORWARDED_ALLOW_IPS`, so the app can tell visitors apart and see that the connection is safe.
+
+## Use it from a program
+
+Searching and checking a policy need no account:
+
+```bash
+# What was the rule on 1 March 2021?
+curl "http://127.0.0.1:8020/api/search?q=debt+to+income+limit&on=2021-03-01"
+
+# Which rules cited in this policy have changed since its review? The file is not kept.
+curl -F "file=@policy.pdf" -F "reviewed=2018-01-15" http://127.0.0.1:8020/api/check
+```
+
+To save and list a company's policies, send the key from `create-company` as `Authorization: Bearer KEY`. The running app describes every address at `/docs`.
 
 ## Limits
 
@@ -160,3 +203,6 @@ Everything can also run in Docker: `docker compose run --rm load`, then `docker 
 | `strata/vault.py`, `private.py`, `guard.py` | Encryption, searching encrypted policies, limits and safe headers |
 | `strata/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
 | `strata/api.py`, `static/` | Web app |
+| `strata/embed.py`, `db.py`, `__main__.py` | The language model, database access, the command line |
+| `tests/` | Tests against a real PostgreSQL and the real language model |
+| `results/` | The recorded measurements |

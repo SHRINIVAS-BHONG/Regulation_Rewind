@@ -56,5 +56,5 @@ if (playing) {
   requestAnimationFrame(step);
 }
 
-if (mayBeSignedIn()) { $("enter").textContent = "Open StrataSearch"; $("enter").href = "/app#policies"; }
+if (mayBeSignedIn()) { $("enter").textContent = "Open Regulation Rewind"; $("enter").href = "/app#policies"; }
 page();

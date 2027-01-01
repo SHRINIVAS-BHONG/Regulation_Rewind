@@ -128,7 +128,7 @@
         ]
       }
     },
-    "stratasearch": {
+    "regulation_rewind": {
       "found": {
         "mean": 0.7285,
         "ci": [

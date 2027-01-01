@@ -14,7 +14,7 @@
     "not_in_force": 0.0,
     "seconds": 1.2
   },
-  "stratasearch": {
+  "regulation_rewind": {
     "found": 0.7477,
     "first": 0.3874,
     "mrr": 0.5474,

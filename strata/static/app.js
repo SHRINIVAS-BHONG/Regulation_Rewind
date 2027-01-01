@@ -772,4 +772,4 @@ Promise.all([api("/api/about"), api("/api/regulations")]).then(([about, all]) =>
   $("question").value = place.get("q") || "";
   if (place.get("q")) return runSearch().then(() => wantedRule && openRule(wantedRule));
   if (wantedRule) return openRule(wantedRule);
-}).catch((error) => $("message").replaceChildren(note("StrataSearch is not ready", error.message)));
+}).catch((error) => $("message").replaceChildren(note("Regulation Rewind is not ready", error.message)));

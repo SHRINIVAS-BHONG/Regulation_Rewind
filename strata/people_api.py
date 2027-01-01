@@ -328,10 +328,10 @@ def start_two_step(body: Password, actor: Person, request: Request):
     with request.app.state.db.session(actor.org) as conn:
         person = confirmed(request, conn, actor, body.password)
         accounts.update(conn, person, pending=secret)
-    label = f"StrataSearch:{person['email']}".replace("@", "%40")
+    label = f"Regulation%20Rewind:{person['email']}".replace("@", "%40")
     return {
         "secret": secret,
-        "address": f"otpauth://totp/{label}?secret={secret}&issuer=StrataSearch",
+        "address": f"otpauth://totp/{label}?secret={secret}&issuer=Regulation%20Rewind",
     }
 
 
@@ -469,7 +469,7 @@ def export(actor: Admin, request: Request):
     return Response(
         out.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="strata-export.zip"'},
+        headers={"Content-Disposition": 'attachment; filename="regulation-rewind-export.zip"'},
     )
 
 

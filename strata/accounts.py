@@ -88,7 +88,8 @@ def check_password(password: str, *personal: str) -> None:
     simple = password.lower()
     parts = {w for p in personal for w in re.split(r"[^a-z0-9]+", p.lower()) if len(w) > 3}
     rest = simple
-    for word in parts | {"password", "qwerty", "letmein", "welcome", "strata", "search"}:
+    common = {"password", "qwerty", "letmein", "welcome", "strata", "search"}
+    for word in parts | common | {"regulation", "rewind"}:
         rest = rest.replace(word, "")
     rest = re.sub(r"0?123456789?0?|(.)\1{2,}", "", rest)
     if len(password) < 12:

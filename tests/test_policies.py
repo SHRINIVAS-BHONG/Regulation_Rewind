@@ -240,7 +240,7 @@ def test_section_history_and_changes(client):
 def test_health_page_and_wrong_model(client, address, monkeypatch):
     about = client.get("/api/about").json()
     assert about["change_dates"][0] == "2017-01-01"
-    assert "StrataSearch" in client.get("/").text
+    assert "Regulation Rewind" in client.get("/").text
     assert "1024.35" in client.get("/api/sample").text
     monkeypatch.setattr(embed, "MODEL", "another/model")
     with pytest.raises(Exception, match="built with"), TestClient(create_app(address)):

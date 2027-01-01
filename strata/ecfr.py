@@ -89,7 +89,7 @@ REGULATIONS = {r.key: r for r in _ALL}
 
 def get(url: str) -> bytes:
     request = urllib.request.Request(
-        url, headers={"User-Agent": "strata-search", "Accept-Encoding": "gzip"}
+        url, headers={"User-Agent": "regulation-rewind", "Accept-Encoding": "gzip"}
     )
     for wait in (2, 5, 15, 40, None):
         try:

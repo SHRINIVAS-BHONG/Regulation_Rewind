@@ -53,7 +53,7 @@ def create_app(address: str | None = None) -> FastAPI:
         finally:
             db.close()
 
-    app = FastAPI(title="StrataSearch", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Regulation Rewind", version="1.0.0", lifespan=lifespan)
     app.state.wrong_keys = guard.Limit(10, 300)
     app.state.uploads = guard.Limit(30, 60)
     app.state.sign_ins = guard.Limit(10, 600)

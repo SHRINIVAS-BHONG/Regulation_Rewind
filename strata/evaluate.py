@@ -107,7 +107,7 @@ ORIGINAL_WORDS = """
 
 
 def prepare_original() -> None:
-    """The word index the first design kept. StrataSearch itself does not use it."""
+    """The word index the first design kept. Regulation Rewind itself does not use it."""
     with owner() as conn:
         conn.execute("DROP MATERIALIZED VIEW IF EXISTS first_design")
         conn.execute(
@@ -119,7 +119,7 @@ def prepare_original() -> None:
 
 
 def original_design(conn, q: Question, vector) -> list:
-    """The first StrataSearch design: PostgreSQL full-text ranking, no dates."""
+    """The first Regulation Rewind design: PostgreSQL full-text ranking, no dates."""
     from .search import BY_MEANING, DETAILS, Hit
 
     values = {"question": q.text, "vector": vector, "day": None, "kinds": None, "depth": DEPTH}
@@ -216,7 +216,7 @@ def systems(today: date) -> dict:
         "todays_text_only": ours(lambda q: today),
         "every_version": ours(lambda q: None),
         "filter_afterwards": filter_afterwards,
-        "stratasearch": ours(),
+        "regulation_rewind": ours(),
         "meaning_only": ours(methods=("meaning",)),
         "words_only": ours(methods=("words",)),
     }
@@ -253,7 +253,7 @@ def tune() -> None:
     database, options = Database(size=10), systems(TODAY)
     with database.session() as conn:
         questions = [q for q in build(conn, TODAY) if q.group == "tune"]
-    chosen = {n: options[n] for n in ("meaning_only", "words_only", "stratasearch")}
+    chosen = {n: options[n] for n in ("meaning_only", "words_only", "regulation_rewind")}
     results = {"questions": len(questions)}
     for name, system in (chosen | {"with_reranker": reranked()}).items():
         started = time.perf_counter()
@@ -298,11 +298,11 @@ def main() -> None:
         print(name, {m: r["mean"] for m, r in results["systems"][name].items()}, flush=True)
     results["gain_in_found"] = {
         name: {
-            "mean": round(float((raw["stratasearch"]["found"] - r["found"]).mean()), 4),
-            "ci": interval(raw["stratasearch"]["found"] - r["found"], answers),
+            "mean": round(float((raw["regulation_rewind"]["found"] - r["found"]).mean()), 4),
+            "ci": interval(raw["regulation_rewind"]["found"] - r["found"], answers),
         }
         for name, r in raw.items()
-        if name != "stratasearch"
+        if name != "regulation_rewind"
     }
     results["latency"] = latency(database, questions)
     database.close()
