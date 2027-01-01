@@ -4,7 +4,7 @@ SciFact (Wadden et al., 2020; BEIR version) has 300 questions over 5,183 paper a
 with answers judged by people. It says nothing about regulations or dates. It shows
 whether this engine finds things about as well as others report for the same methods.
 
-Run: python -m strata.public_benchmark data/scifact.zip
+Run: python -m regulation_rewind.public_benchmark data/scifact.zip
 Download: https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip
 """
 

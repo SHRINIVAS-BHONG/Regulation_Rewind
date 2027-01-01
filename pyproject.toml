@@ -26,10 +26,10 @@ dependencies = [
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
 
 [tool.setuptools]
-packages = ["strata"]
+packages = ["regulation_rewind"]
 
 [tool.setuptools.package-data]
-strata = ["*.sql", "static/*", "static/font/*", "static/cursor/*"]
+regulation_rewind = ["*.sql", "static/*", "static/font/*", "static/cursor/*"]
 
 [tool.ruff]
 line-length = 100

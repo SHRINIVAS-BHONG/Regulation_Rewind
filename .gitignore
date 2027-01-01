@@ -1,12 +1,23 @@
+# Python
 .venv/
 __pycache__/
+*.py[cod]
 *.egg-info/
+build/
+dist/
 .pytest_cache/
 .ruff_cache/
+
+# Secrets, and the downloaded rules, language model and encryption key
 .env
+.env.*
+!.env.example
+*.key
 data/
 
-# Personal files kept in this folder
-_archive/
-tools/
+# Editors and operating systems
+.vscode/
+.idea/
 desktop.ini
+Thumbs.db
+.DS_Store

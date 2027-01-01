@@ -11,12 +11,12 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from strata import accounts, vault
-from strata.__main__ import create_company
-from strata.api import create_app
-from strata.db import DEFAULT_URL, Database, owner
-from strata.ecfr import Regulation
-from strata.ingest import load_regulations
+from regulation_rewind import accounts, vault
+from regulation_rewind.__main__ import create_company
+from regulation_rewind.api import create_app
+from regulation_rewind.db import DEFAULT_URL, Database, owner
+from regulation_rewind.ecfr import Regulation
+from regulation_rewind.ingest import load_regulations
 
 # A throwaway key, so tests never touch the real one.
 os.environ["STRATA_ENCRYPTION_KEY"] = base64.b64encode(secrets.token_bytes(32)).decode()

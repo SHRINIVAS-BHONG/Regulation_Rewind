@@ -15,9 +15,9 @@ from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi.testclient import TestClient
 
-from strata import accounts, vault
-from strata.__main__ import admin_link, companies, create_company
-from strata.db import owner
+from regulation_rewind import accounts, vault
+from regulation_rewind.__main__ import admin_link, companies, create_company
+from regulation_rewind.db import owner
 
 PASSWORD = "correct horse battery staple"
 

@@ -1,0 +1,3 @@
+# Everything needed to run and test the project: pip install -r requirements.txt
+# The exact versions are in requirements.lock, which is made from pyproject.toml.
+-r requirements.lock

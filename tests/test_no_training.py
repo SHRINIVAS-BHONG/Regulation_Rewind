@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from strata import embed
-from strata.db import owner
+from regulation_rewind import embed
+from regulation_rewind.db import owner
 
 TEXT = "Our bandicoot surcharge of 12 dollars follows § 1099.5(b). Bandicoot rules apply."
 
@@ -50,8 +50,8 @@ def test_no_text_can_be_sent_to_another_computer(address):
     script = f"""
 import socket
 from fastapi.testclient import TestClient
-from strata import embed, guard
-from strata.api import create_app
+from regulation_rewind import embed, guard
+from regulation_rewind.api import create_app
 embed.query("load")
 guard.block_outgoing()
 for kind, send in ((socket.SOCK_STREAM, lambda s: s.connect(("192.0.2.1", 443))),

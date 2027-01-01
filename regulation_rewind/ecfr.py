@@ -1,6 +1,6 @@
 """Download every dated version of the regulations, and the official reasons for changes.
 
-Run: python -m strata.ecfr
+Run: python -m regulation_rewind.ecfr
 Two US government sources, both free and without a login:
 - eCFR: the text of each regulation on every day it changed.
 - Federal Register: the notices that announced those changes, with a summary of each.

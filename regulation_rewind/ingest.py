@@ -1,6 +1,6 @@
 """Load regulations into the database, and save passages for search.
 
-Run: python -m strata.ingest
+Run: python -m regulation_rewind.ingest
 Safe to repeat. The whole load is one transaction, so searches see either the old
 regulations or the new ones, never half of each. Text already embedded is not redone.
 """
@@ -142,7 +142,7 @@ def load_regulations(
     for key in regulations:
         files = {f.name[:10] for f in (folder / key).glob("*.xml.gz")}
         if not files or (folder == ecfr.FOLDER and files != set(ecfr.dates(key))):
-            raise SystemExit(f"{key} is incomplete: run python -m strata.ecfr first")
+            raise SystemExit(f"{key} is incomplete: run python -m regulation_rewind.ecfr first")
         histories[key] = history(key, load(folder / key))
 
     wanted = {

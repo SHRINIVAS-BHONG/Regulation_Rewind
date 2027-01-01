@@ -1,4 +1,4 @@
-"""Command line: python -m strata serve, or manage companies and their access keys."""
+"""Command line: python -m regulation_rewind serve, or manage companies and their access keys."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .db import owner
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="strata")
+    parser = argparse.ArgumentParser(prog="regulation_rewind")
     commands = parser.add_subparsers(dest="command", required=True)
     serve = commands.add_parser("serve", help="start the web app")
     serve.add_argument("--host", default="127.0.0.1")

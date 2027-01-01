@@ -19,7 +19,7 @@ services:
     profiles: [load]
     environment: &env
       STRATA_DATABASE_URL: postgresql://strata:local-development-only@db:5432/strata
-    command: sh -c "python -m strata.ecfr && python -m strata.ingest"
+    command: sh -c "python -m regulation_rewind.ecfr && python -m regulation_rewind.ingest"
     volumes: ["ecfr:/app/data"]
     depends_on: {db: {condition: service_healthy}}
   web:

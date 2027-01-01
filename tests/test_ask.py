@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 
-from strata.ask import ask, citations, named, suggest
-from strata.spelling import correct, distance
+from regulation_rewind.ask import ask, citations, named, suggest
+from regulation_rewind.spelling import correct, distance
 
 NOW = date(2021, 1, 1)
 

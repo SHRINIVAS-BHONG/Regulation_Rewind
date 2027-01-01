@@ -4,7 +4,7 @@ Rules cite each other: "A servicer shall comply with § 1024.36 when ...". The c
 hidden, the rest of the sentence becomes the question, and the cited section is the
 answer. Nobody on this project wrote a question or judged an answer.
 
-Run: python -m strata.evaluate
+Run: python -m regulation_rewind.evaluate
 """
 
 from __future__ import annotations
@@ -249,7 +249,7 @@ def reranked():
 
 
 def tune() -> None:
-    """Compare designs on the tuning questions only: python -m strata.evaluate --tune"""
+    """Compare designs on the tuning questions only: python -m regulation_rewind.evaluate --tune"""
     database, options = Database(size=10), systems(TODAY)
     with database.session() as conn:
         questions = [q for q in build(conn, TODAY) if q.group == "tune"]

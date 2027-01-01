@@ -8,10 +8,10 @@ import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 
-from strata import embed
-from strata.api import create_app
-from strata.db import owner
-from strata.policies import BadFile, read_file
+from regulation_rewind import embed
+from regulation_rewind.api import create_app
+from regulation_rewind.db import owner
+from regulation_rewind.policies import BadFile, read_file
 
 POLICY = """Our late fee is $30, as § 1099.5(b) allows.
 

@@ -7,10 +7,10 @@ import secrets
 import pytest
 from fastapi.testclient import TestClient
 
-from strata import private, vault
-from strata.__main__ import companies, create_company, new_key
-from strata.api import create_app
-from strata.db import owner
+from regulation_rewind import private, vault
+from regulation_rewind.__main__ import companies, create_company, new_key
+from regulation_rewind.api import create_app
+from regulation_rewind.db import owner
 
 TEXT = "Our quokka rebate is 40 dollars under § 1099.5(b) at every branch."
 
@@ -61,7 +61,7 @@ def test_private_search_still_works(client, company):
 
 def test_a_private_match_is_weighed_like_a_public_one(conn):
     """The same text gets the same word score, whether it is stored openly or not."""
-    from strata.ingest import term_weights
+    from regulation_rewind.ingest import term_weights
 
     row = conn.execute(
         """SELECT p.id, s.heading || ' ' || p.text AS text FROM passages p

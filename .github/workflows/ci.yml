@@ -24,7 +24,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.lock
       - run: pip install --require-hashes -r requirements.lock
-      - run: ruff check strata tests && ruff format --check strata tests
+      - run: ruff check regulation_rewind tests && ruff format --check regulation_rewind tests
       - run: pytest -q
   image:
     runs-on: ubuntu-latest

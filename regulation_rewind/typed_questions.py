@@ -4,7 +4,7 @@ Spelling: the test questions from evaluate.py, with three words of each misspell
 program. Nothing matches: everyday questions written for this project by its
 author, so treat those numbers as a rough guide.
 
-Run: python -m strata.typed_questions
+Run: python -m regulation_rewind.typed_questions
 """
 
 from __future__ import annotations

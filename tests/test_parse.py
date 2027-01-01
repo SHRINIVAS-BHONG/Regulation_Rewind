@@ -3,8 +3,17 @@ from datetime import date
 
 from conftest import KEY, SNAPSHOTS, regulation, rule
 
-from strata.history import compare
-from strata.parse import Passage, clean, extend, history, pack, sections, split_long, top_level
+from regulation_rewind.history import compare
+from regulation_rewind.parse import (
+    Passage,
+    clean,
+    extend,
+    history,
+    pack,
+    sections,
+    split_long,
+    top_level,
+)
 
 
 def snapshots():

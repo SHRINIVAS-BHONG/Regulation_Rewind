@@ -47,7 +47,9 @@ def create_app(address: str | None = None) -> FastAPI:
                 vault.verify(conn)
                 row = conn.execute("SELECT value FROM settings WHERE name = 'model'").fetchone()
                 if row is None:
-                    raise RuntimeError("no regulations loaded: run python -m strata.ingest")
+                    raise RuntimeError(
+                        "no regulations loaded: run python -m regulation_rewind.ingest"
+                    )
             embed.query("warm up")  # fail now rather than on the first search
             yield
         finally:

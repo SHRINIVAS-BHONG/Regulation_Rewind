@@ -117,31 +117,31 @@ docker compose up -d db
 python -m venv .venv
 .venv\Scripts\activate                        # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-python -m strata.ecfr                         # download the rules, about 15 minutes
-python -m strata.ingest                       # load them, about 8 minutes the first time
-python -m strata serve                        # http://127.0.0.1:8020, API docs at /docs
+python -m regulation_rewind.ecfr              # download the rules, about 15 minutes
+python -m regulation_rewind.ingest            # load them, about 8 minutes the first time
+python -m regulation_rewind serve             # http://127.0.0.1:8020, API docs at /docs
 ```
 
 Open "Check a policy" and press "Try a sample policy". The company in it is made up, but the rules are real. To save policies, create a company account on the page.
 
 Everything can also run in Docker: `docker compose run --rm load`, then `docker compose --profile web up`.
 
-The project began as a document search called StrataSearch. The Python package, commands and settings still use the short name `strata`.
+The project began as a document search called StrataSearch. The settings and the database still use the short name `strata`.
 
 ### Tests and measurements
 
 ```powershell
 pytest                                        # 144 tests, about 25 s
-python -m strata.evaluate                     # the results table, about a minute
-python -m strata.typed_questions              # spelling and unmatched questions, about a minute
-python -m strata.public_benchmark data/scifact.zip   # the SciFact check
+python -m regulation_rewind.evaluate          # the results table, about a minute
+python -m regulation_rewind.typed_questions   # spelling and unmatched questions, about a minute
+python -m regulation_rewind.public_benchmark data/scifact.zip   # the SciFact check
 ```
 
-All of them need the database running. The tests load their own small regulation, so they do not need the download. The link to the SciFact file is at the top of `strata/public_benchmark.py`. GitHub Actions is set up to run the tests on Python 3.11 and 3.13 and to build the Docker image.
+All of them need the database running. The tests load their own small regulation, so they do not need the download. The link to the SciFact file is at the top of `regulation_rewind/public_benchmark.py`. GitHub Actions is set up to run the tests on Python 3.11 and 3.13 and to build the Docker image.
 
 ### Manage companies
 
-Commands for whoever runs the server, each starting with `python -m strata`:
+Commands for whoever runs the server, each starting with `python -m regulation_rewind`:
 
 | Command | Does |
 |---|---|
@@ -194,15 +194,15 @@ To save and list a company's policies, send the key from `create-company` as `Au
 
 | File | Role |
 |---|---|
-| `strata/ecfr.py`, `parse.py` | Download the rules and notices, split them, work out their dates |
-| `strata/ingest.py`, `schema.sql` | Load and index, database rules |
-| `strata/search.py` | Dated search |
-| `strata/ask.py`, `spelling.py` | Typed questions: spelling, names, rule numbers, no match |
-| `strata/history.py`, `policies.py` | Comparing versions, checking policies |
-| `strata/accounts.py`, `people_api.py`, `accounts.sql` | People, sign-in, tokens, roles, invitations, activity log |
-| `strata/vault.py`, `private.py`, `guard.py` | Encryption, searching encrypted policies, limits and safe headers |
-| `strata/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
-| `strata/api.py`, `static/` | Web app |
-| `strata/embed.py`, `db.py`, `__main__.py` | The language model, database access, the command line |
+| `regulation_rewind/ecfr.py`, `parse.py` | Download the rules and notices, split them, work out their dates |
+| `regulation_rewind/ingest.py`, `schema.sql` | Load and index, database rules |
+| `regulation_rewind/search.py` | Dated search |
+| `regulation_rewind/ask.py`, `spelling.py` | Typed questions: spelling, names, rule numbers, no match |
+| `regulation_rewind/history.py`, `policies.py` | Comparing versions, checking policies |
+| `regulation_rewind/accounts.py`, `people_api.py`, `accounts.sql` | People, sign-in, tokens, roles, invitations, activity log |
+| `regulation_rewind/vault.py`, `private.py`, `guard.py` | Encryption, searching encrypted policies, limits and safe headers |
+| `regulation_rewind/evaluate.py`, `typed_questions.py`, `public_benchmark.py` | Measurements |
+| `regulation_rewind/api.py`, `static/` | Web app |
+| `regulation_rewind/embed.py`, `db.py`, `__main__.py` | The language model, database access, the command line |
 | `tests/` | Tests against a real PostgreSQL and the real language model |
 | `results/` | The recorded measurements |

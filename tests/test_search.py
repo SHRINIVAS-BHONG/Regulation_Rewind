@@ -7,11 +7,11 @@ import psycopg
 import pytest
 from conftest import NOTICES, REGULATIONS
 
-from strata import embed
-from strata.db import owner
-from strata.evaluate import hide_citation, interval
-from strata.ingest import WrongModel, check_model, load_regulations
-from strata.search import Hit, merge, other_times, search
+from regulation_rewind import embed
+from regulation_rewind.db import owner
+from regulation_rewind.evaluate import hide_citation, interval
+from regulation_rewind.ingest import WrongModel, check_model, load_regulations
+from regulation_rewind.search import Hit, merge, other_times, search
 
 FEE = "How much may a late fee be for a missed payment?"
 
